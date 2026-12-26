@@ -31,8 +31,8 @@ import VisitsTab from './VisitsTab';
 import FamilyActivityTab from './FamilyActivityTab';
 import PrescriptionsTab from './PrescriptionsTab';
 import PharmacyPartnerPortal from './PharmacyPartnerPortal';
-import PersonaSwitcherSheet from './PersonaSwitcherSheet';
 import CloudAccountSheet, { type ActiveCloudSession } from './CloudAccountSheet';
+import CloudAuthGate from './CloudAuthGate';
 import FloatingPharmacyHelper from './FloatingPharmacyHelper';
 import type {
   CloudFamilyBundle,
@@ -151,8 +151,8 @@ export default function CareCompanionApp() {
 
   // Bottom Sheets & Interactive Helpers
   const [showCareePickerSheet, setShowCareePickerSheet] = useState(false);
-  const [showPersonaSheet, setShowPersonaSheet] = useState(false);
   const [showAddCareeModal, setShowAddCareeModal] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
   const [addCareeInitialMode, setAddCareeInitialMode] = useState<'create' | 'link'>('create');
   const [managingCareeId, setManagingCareeId] = useState<string | null>(null);
   const [showAppSettingsSheet, setShowAppSettingsSheet] = useState(false);
@@ -571,7 +571,9 @@ export default function CareCompanionApp() {
             applyCloudBundle(bundle);
           }
         } catch {
-          // Stay in local demo mode if session probe fails
+          // Stay on login gate if session probe fails
+        } finally {
+          if (!cancelled) setAuthChecked(true);
         }
       })();
     }, 0);
@@ -1905,7 +1907,7 @@ export default function CareCompanionApp() {
     showToast('已還原預設家庭資料。');
   };
 
-  if (!hydrated) {
+  if (!hydrated || !authChecked) {
     return (
       <div className="h-[100dvh] flex flex-col items-center justify-center gap-3 bg-[#FFFBF7] text-sm font-bold text-[#2B2D42]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1916,6 +1918,21 @@ export default function CareCompanionApp() {
         />
         <span>正在載入好家在 CareCompanion...</span>
       </div>
+    );
+  }
+
+  if (!cloudSession) {
+    return (
+      <CloudAuthGate
+        onAuthenticated={(bundle) => {
+          applyCloudBundle(bundle);
+          showToast(
+            bundle.user.role === 'PHARMACY_PARTNER'
+              ? `已登入合作藥局帳號「${bundle.user.displayName}」`
+              : `已登入家庭帳號「${bundle.user.displayName}」`
+          );
+        }}
+      />
     );
   }
 
@@ -1944,20 +1961,6 @@ export default function CareCompanionApp() {
         }}
         onRefreshCloud={refreshCloudFamily}
         onLogout={handleLogoutCloud}
-      />
-      <PersonaSwitcherSheet
-        open={showPersonaSheet}
-        activePersonaId={activePersonaId}
-        customPersonas={customPersonas}
-        checklistProgress={checklistProgress}
-        elderMode={elderMode}
-        onClose={() => setShowPersonaSheet(false)}
-        onSelectPersona={handleApplyPersona}
-        onToggleChecklistItem={handleToggleChecklistItem}
-        onJumpToVerificationItem={handleJumpToVerificationItem}
-        onCreateCustomUser={handleCreateCustomUser}
-        onDeleteCustomUser={handleDeleteCustomUser}
-        onApplyAdvancedKit={handleApplyAdvancedKit}
       />
 
       <AccessibleBottomSheet
@@ -2094,11 +2097,11 @@ export default function CareCompanionApp() {
                 elderMode={elderMode}
                 onClick={() => {
                   setShowAppSettingsSheet(false);
-                  setShowPersonaSheet(true);
+                  setShowCloudAccountSheet(true);
                 }}
               >
                 <Users className="h-4 w-4 shrink-0" />
-                <span>切換帳號與新增使用者</span>
+                <span>切換帳號（需輸入密碼）</span>
               </AccessibleButton>
             </>
           )}
@@ -2154,11 +2157,7 @@ export default function CareCompanionApp() {
             )
           );
         }}
-        onOpenPersonaSheet={() =>
-          cloudSession
-            ? setShowCloudAccountSheet(true)
-            : setShowPersonaSheet(true)
-        }
+        onOpenPersonaSheet={() => setShowCloudAccountSheet(true)}
         onOpenSettingsSheet={() => setShowAppSettingsSheet(true)}
         onKnowledgeMutated={() => setKnowledgeRevision((n) => n + 1)}
       >
@@ -2296,25 +2295,13 @@ export default function CareCompanionApp() {
               <Cloud className="h-5 w-5" aria-hidden="true" />
             </button>
 
-            {/* Button 3: 低調的切換帳號小圖示按鈕 */}
+            {/* Button 3: 功能設定與個人資料 */}
             <button
               type="button"
               data-testid="header-demo-role-btn"
-              onClick={() =>
-                cloudSession
-                  ? setShowCloudAccountSheet(true)
-                  : setShowPersonaSheet(true)
-              }
-              aria-label={
-                cloudSession
-                  ? `管理雲端帳號（${cloudSession.user.displayName}）`
-                  : `切換帳號（目前：${activePersona.name}）`
-              }
-              title={
-                cloudSession
-                  ? `管理雲端帳號（${cloudSession.user.displayName}）`
-                  : `切換帳號（目前：${activePersona.name}）`
-              }
+              onClick={() => setShowAppSettingsSheet(true)}
+              aria-label="開啟功能設定"
+              title="功能設定"
               className="inline-flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#2B2D42] hover:bg-[#F5EDE4] min-h-[44px] min-w-[40px] sm:min-w-[44px] shrink-0 transition-colors active:scale-95"
             >
               <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
@@ -2590,7 +2577,7 @@ export default function CareCompanionApp() {
                           return exists ? prev : [scopedAttr, ...prev];
                         });
                         showToast(
-                          `已領取優惠券 ${scopedAttr.couponCode}，已存入「已存優惠券」！`
+                          '已領取優惠券，已存入「已存優惠券」！'
                         );
                       }}
                     />
@@ -2743,12 +2730,12 @@ export default function CareCompanionApp() {
                   data-testid="caree-sheet-switch-account-btn"
                   onClick={() => {
                     setShowCareePickerSheet(false);
-                    setShowPersonaSheet(true);
+                    setShowCloudAccountSheet(true);
                   }}
                   className="w-full min-h-[44px] flex items-center justify-center gap-1.5 text-sm font-semibold text-[#6B7280] hover:text-[#2B2D42] underline underline-offset-4 transition-colors"
                 >
                   <Users className="h-4 w-4 text-[#E07A38] shrink-0" />
-                  <span>切換帳號（目前：{activePersona.name}）</span>
+                  <span>切換帳號（目前：{cloudSession.user.displayName}）</span>
                 </button>
               </div>
             </div>

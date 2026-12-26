@@ -352,7 +352,7 @@ export default function CloudAccountSheet({
                 ) : (
                   <LogOut className="h-4 w-4" />
                 )}
-                <span>登出</span>
+                <span>登出並切換帳號</span>
               </AccessibleButton>
             </div>
           </div>

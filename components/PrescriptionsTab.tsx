@@ -138,7 +138,7 @@ export default function PrescriptionsTab({
     const existing = findClaimedCoupon(pharmacy);
     if (existing) {
       setSuccessAlert(
-        `您已領取過「${pharmacy.name}」的優惠券（代碼 ${existing.couponCode}），已為您開啟「已存優惠券」。`
+        `您已領取過「${pharmacy.name}」的優惠券，已為您開啟「已存優惠券」。`
       );
       onChangeSubTab('vouchers');
       return;
@@ -156,7 +156,7 @@ export default function PrescriptionsTab({
       if (res.ok && data.attribution) {
         onCouponClaimed(data.attribution);
         setSuccessAlert(
-          `已領取「${pharmacy.name}」優惠券（代碼 ${data.attribution.couponCode}），已收存於「已存優惠券」！`
+          `已領取「${pharmacy.name}」優惠券，已收存於「已存優惠券」！`
         );
       }
     } finally {
