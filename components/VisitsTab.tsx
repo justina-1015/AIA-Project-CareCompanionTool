@@ -278,10 +278,24 @@ export default function VisitsTab({
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.type && !file.type.toLowerCase().startsWith('image/')) {
+      setPostVisitError('請選擇有效的圖片檔案（JPG / PNG / WebP）。');
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      setPostVisitError('單據照片超過上限（6 MB），請縮小或改拍較輕量的照片後再試。');
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => {
+      setPostVisitError('讀取照片失敗，請重新選擇或改以文字紀錄。');
+    };
     reader.onloadend = () => {
+      if (reader.error) return;
       const res = typeof reader.result === 'string' ? reader.result : '';
+      if (!res) return;
       const base64 = res.includes(',') ? res.split(',')[1] : res;
       setPhotoBase64(base64);
       setPhotoMimeType(file.type || 'image/jpeg');

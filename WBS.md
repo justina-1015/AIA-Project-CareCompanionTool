@@ -1,6 +1,6 @@
 # 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
-- **文件版本**：v1.6（完成 React 效能與 Clean Code 優化：程式碼分割、$O(1)$ 索引快取、純函式抽離與 40 項單元測試全數通過）
+- **文件版本**：v1.7（完成全面全端 QA 稽核修復：認證與 CSRF 防護、`tsc` 0 / `eslint` 0、9 大非處方用品分類、78 筆知識庫問答與雙分支同步驗證）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
 - **技術棧**：Next.js 15（App Router / Standalone）、React 19、TypeScript 5.9、Tailwind CSS v4、Motion、Leaflet + OpenStreetMap、`@google/genai`（預設 `gemini-3.5-flash-lite`）、`opencc-js`、Lucide Icons、`qrcode.react`；Cloudflare Workers 分支採用 `vinext`、`@vinext/cloudflare`、`@cloudflare/vite-plugin`、`cf` 與雙隔離 **Cloudflare D1** 資料庫
 - **盤點日期**：2026-12-26
@@ -28,7 +28,8 @@
 │   ├── 1.3 四分頁深色底部導覽列、分組設定選單與捲動歸零控制
 │   ├── 1.4 雙隔離 Cloudflare D1 持久化（health-db / commerce-db）、防重複寫入與離線佇列
 │   ├── 1.5 單一來源 PRD 下載端點（?raw / asset/source 打包相容 Workers）
-│   └── 1.6 前端效能最佳化與 Clean Code 重構（React.lazy 拆分、useMemo / Map 索引、純函式抽離）
+│   ├── 1.6 前端效能最佳化與 Clean Code 重構（React.lazy 拆分、useMemo / Map 索引、純函式抽離）
+│   └── 1.7 全面全端 QA 稽核與資安強化（API Auth/CSRF、容量上限、型別/ESLint 歸零、深色對比與資源回收）
 ├── 2.0 身分認證、權限治理與被照護者檔案管理
 │   ├── 2.1 五類角色 RBAC、密碼登入閘門（CloudAuthGate）與 5 組 D1 雲端帳號
 │   ├── 2.2 雙邀請碼區分（家庭群組邀請碼／家人共用檔案碼）與 AI Studio 單機切換器
@@ -60,7 +61,7 @@
 │   └── 7.4 合規廣告防火牆、動態優惠碼前綴、通知去代碼、可用優先排序與 28 筆歸因優惠券
 └── 8.0 B2B 合作藥局後台、知識庫與合規 RAG 問答
     ├── 8.1 藥局優惠券核銷作業（API 409 防重／拒跨店）與轉換漏斗儀表板
-    ├── 8.2 藥局門市知識庫 CRUD（46 筆）與非處方合規過濾
+    ├── 8.2 藥局門市知識庫 CRUD（78 筆、9 大非處方用品分類）與非處方合規過濾
     └── 8.3 Grounded-Only 精簡即時藥局 RAG 問答（< 20ms，上限 2 筆重點）與醫療問題單句安全轉介
 ```
 
@@ -76,6 +77,7 @@
 | **1.4** | 雙隔離 D1 資料庫與狀態同步 | Cloudflare Workers 版以 `care-companion-health-db`（`families`, `users`, `sessions`, `family_states`, `auth_audit_logs`）與 `care-companion-commerce-db`（`pharmacies`, `coupon_attributions`, `pharmacy_knowledge_docs`）實體隔離，並透過 JSON 內容比對防止重複寫入；`main` 維持 `localStorage`（`v14`） | `migrations/*.sql`<br>`migrations-health/*.sql`<br>`lib/health-db.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`lib/storage.ts` | 藥師存取家庭 API 回傳 `403`；未變更狀態不重複寫入 D1 |
 | **1.5** | 單一來源 PRD 下載端點 | 透過 Vite `?raw`（Next.js webpack `asset/source`）直接打包根目錄 `PRD.md`，相容無檔案系統的 Workers 環境 | `app/api/docs/prd/route.ts`<br>`types/raw.d.ts`<br>`next.config.ts` | `GET /api/docs/prd` 回傳 HTTP 200（`text/markdown; charset=utf-8`）且與 `PRD.md` 一致 |
 | **1.6** | 前端效能最佳化與 Clean Code 重構 | 以 `React.lazy` + `<Suspense>` 拆分 `PharmacyPartnerPortal`（`30.55 kB`）與 `RealPharmacyLeafletMap` + `leaflet-src`（`6.75 kB` + `148.16 kB` + CSS `10.30 kB`），首次載入減少 `185.46 kB` JS（gzip `55.15 kB`）；`HomeHubTab` / `PrescriptionsTab` / `SimulatedPharmacyMap` 導入 `useMemo` 與 `Map` $O(1)$ 索引並共用預排序陣列；雲端存檔 `JSON.stringify` 移入 `600ms` debounce 回呼；抽離 `formatDistanceLabel`、`indexRefillEventsByDate`、`removeVisitAndCleanReferences` 純函式 | `lib/calendar-utils.ts`<br>`lib/home-utils.ts`<br>`lib/home-utils.test.ts`<br>`components/CareCompanionApp.tsx`<br>`components/HomeHubTab.tsx`<br>`components/PrescriptionsTab.tsx`<br>`components/SimulatedPharmacyMap.tsx`<br>`components/RealPharmacyLeafletMap.tsx` | 建置 manifest 驗證動態拆分生效；`main` 40/40 單元測試通過、0 TS 錯誤；Workers 部署成功 |
+| **1.7** | 全面全端 QA 稽核與資安強化 | B2B／領券／6 支 AI 端點強制 Session＋同源 CSRF 與容量上限（10 MB 音訊／6 MB 圖片）；`PUT /api/v1/family/state` `isValidFamilyStateShape`＋UTF-8 900 KB 檢查；`0002` 安全重建表與 `0006` 服務代碼正規化；修復手動摘要發布 stale closure、跨帳號存檔競態、離線佇列保留失敗項、麥克風與照片 URL 回收、深色模式對比、`<html suppressHydrationWarning>`、`Asia/Taipei` 時區、早午晚排序、曆法驗證與 `localStorage` 陣列防呆；統一 `503`/`504` 與 `tsc`/`eslint` 歸零 | `lib/api-utils.ts`<br>`lib/ai-route-guard.ts`<br>`lib/health-db.ts`<br>`lib/storage.ts`<br>`lib/nhi-calculator.ts`<br>`lib/prescription-ocr.ts`<br>`eslint.config.mjs`<br>`migrations-health/0002_add_pharmacist_role.sql`<br>`migrations/0006_normalize_family_child_friendly.sql` | `tsc --noEmit` 0 錯誤、`eslint .` 0 錯誤、線上 API 安全煙霧測試 10/10 通過 |
 | **2.1** | 密碼登入閘門與 5 組 D1 帳號 | `CloudAuthGate` 攔截未登入存取；PBKDF2-SHA256（100,000 次）雜湊密碼＋HttpOnly Cookie Session；已預置 4 位林家成員（共用 `fam-lin-001`）與 1 位合作藥師（`PHARMACY_PARTNER` 綁定 `ph-daan-01`）；切換帳號一律須登出並重輸密碼 | `components/CloudAuthGate.tsx`<br>`components/CloudAccountSheet.tsx`<br>`lib/health-auth.ts`<br>`app/api/v1/auth/*/route.ts`<br>`app/api/v1/family/state/route.ts` | 未登入與錯誤密碼回傳 `401`；5 組帳號登入全數通過且藥師遭 `403` 隔離 |
 | **2.2** | 雙邀請碼區分與分組設定 | 區分「家庭群組邀請碼」（`FAM-...`）與「家人共用檔案碼」（`HJZ-...`）；設定彈窗分組為「顯示設定／家人檔案管理／帳號」並統一命名；`main` 保留 AI Studio 單機切換器 | `components/CloudAccountSheet.tsx`<br>`components/CareeManagementSheet.tsx`<br>`components/CareCompanionApp.tsx` | 兩組邀請碼說明清晰；無免密碼切換漏洞（Cloudflare 版） |
 | **2.3** | 三類被照護者建檔與串連核准 | 支援「我自己（本人）」、「成年家人」、「未成年兒童」；重複本人防呆；`careeLinkCode` 或同名同生年觸發串連核准與法定代理人同意 | `components/AddOrLinkCareeSheet.tsx`<br>`components/CareeManagementSheet.tsx` | 每位使用者限建 1 筆本人檔案；未成年強制法定代理人同意 |
@@ -100,7 +102,7 @@
 | **7.3** | 真實 Leaflet 地圖、17 間合作藥局與 17 張圖片 | 整合 **Leaflet + OpenStreetMap** 真實地圖與 Haversine 距離，涵蓋**台北市全部 12 行政區共 17 間合作藥局**；僅於選取藥局顯示標籤防重疊；列表模式固定高度捲動（`max-h-[360px]`）；導航連結靠左避讓浮動按鈕；17 張獨立壓縮圖（`900×672`，`71.2–152.4 KB`） | `components/RealPharmacyLeafletMap.tsx`<br>`components/SimulatedPharmacyMap.tsx`<br>`lib/calendar-utils.ts`<br>`migrations/0003_seed_more_pharmacies_and_coupons.sql`<br>`migrations/0005_seed_ten_more_pharmacies.sql` | 17 間藥局準確定位、`17/17` 圖片 `HTTP 200`、無 API Key 依賴 |
 | **7.4** | 合規防火牆、動態優惠碼與一鍵領取全部 | `/api/v1/ads/pharmacies` 攔截醫療隱私參數（HTTP `400`）；依 `pharmacyId` 配發專屬前綴；提供「`一鍵領取全部`」（略過已領、每批 4 筆呼叫 API、`onCouponsClaimedBatch` 單次寫入 D1、部分失敗提示）；通知不顯示代碼；`COMMERCE_DB` 共 28+ 筆（`main` 23 筆預設） | `app/api/v1/ads/pharmacies/route.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`components/PrescriptionsTab.tsx`<br>`components/CareCompanionApp.tsx`<br>`components/SavedVouchersTabView.tsx` | 夾帶病史回 400；一鍵領取略過重複且單次存檔，通知無代碼 |
 | **8.1** | 合作藥局核銷與轉換統計後台 | 藥師輸入優惠碼或點擊立即核銷（成功自動清空輸入框防誤按，API 對重複／跨店核銷回傳 `HTTP 409 Conflict`），補齊 17 家門市名稱對照，隱藏所有 `ph-*`／`05` 代號與測試範例框 | `components/PharmacyPartnerPortal.tsx`<br>`components/CouponCodeDisplay.tsx`<br>`app/api/v1/ads/conversions/redeem/route.ts` | 本店核銷更新 `REDEEMED`；跨店與重複核銷明確阻擋 |
-| **8.2** | 藥局知識庫管理（46 筆＋合規過濾） | `COMMERCE_DB` 預設 **46 筆合規知識庫**（涵蓋 17 間藥局與平台說明，`main` 亦同步擴充單機版），支援 CRUD 並攔截處方藥推銷詞；介面隱藏 `KB-*` 內部編號 | `app/api/v1/pharmacy/knowledge/route.ts`<br>`lib/pharmacy-rag-db.ts`<br>`components/PharmacyPartnerPortal.tsx` | 合規條目即時入 D1；違規處方藥促銷遭阻擋 |
+| **8.2** | 藥局知識庫管理（78 筆、9 大分類＋合規過濾） | `COMMERCE_DB` 預設 **78 筆合規知識庫**（`0007_seed_rich_knowledge_qa.sql` 新增 32 筆慢箋規則／平台操作／無障礙設施／9 大非處方用品分類／週末早晚班彙整）；`NON_RX_PRODUCT_CATEGORY_OPTIONS` 共用 9 項非處方分類並於 API 白名單驗證；NFKC 雙向合規檢查與 `compliance_approved = 1` 過濾 | `app/api/v1/pharmacy/knowledge/route.ts`<br>`lib/pharmacy-rag-db.ts`<br>`lib/types.ts`<br>`components/PharmacyPartnerPortal.tsx`<br>`migrations/0007_seed_rich_knowledge_qa.sql` | 78 筆全數可檢索、0 違規、非處方分類前後端一致 |
 | **8.3** | Grounded-Only 精簡即時藥局問答 | 即時零幻覺知識庫檢索（`< 20ms`），每次最多回覆 **2 筆精簡重點**、保留完整電話不截斷、精簡來源小標籤與 2 顆短追問膠囊；醫療診斷／停藥問題改為單句安全轉介（移除重複警示框） | `components/PharmacyRagQaPanel.tsx`<br>`components/FloatingPharmacyHelper.tsx`<br>`app/api/v1/pharmacy/rag-qa/route.ts` | 回覆簡潔可掃讀、不截斷電話、醫療問題觸發轉介 |
 
 ---

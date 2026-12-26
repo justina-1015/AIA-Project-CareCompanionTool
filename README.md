@@ -11,7 +11,7 @@
 打造台灣跨代家庭的「**日常觀察 → 診前提問 → 3 步驟紀錄看診結果 → 一鍵分享家屬 → 慢箋領藥提醒**」一站式協作平台，並透過嚴格的零病史隱私防火牆，合規串聯台北市 12 行政區共 **17 家**社區健保藥局 B2B2C 服務。
 
 - **線上正式版（Cloudflare Workers + 雙隔離 D1）**：https://care-companion-tool.wangyuxiu233.workers.dev/
-- **產品規格文件**：[`PRD.md`](./PRD.md)（v1.7｜線上端點：`/api/docs/prd`）｜[`WBS.md`](./WBS.md)（v1.6）
+- **產品規格文件**：[`PRD.md`](./PRD.md)（v1.8｜線上端點：`/api/docs/prd`）｜[`WBS.md`](./WBS.md)（v1.7）
 
 ---
 
@@ -30,7 +30,7 @@
 
 ### 🏥 合作藥局端（B2B Partner Portal）
 - **QR Code／條碼優惠券核銷與漏斗**：藥師現場掃碼或輸入序號完成核銷（核銷成功自動清空輸入框、`HTTP 409` 阻擋跨店與重複核銷），即時追蹤去識別化「曝光 → 領券 → 到店核銷」轉換率。
-- **門市知識庫合規管理**：管理營業時間、無障礙／親子設施與非處方日常照護用品優惠（`COMMERCE_DB` 預設 **46 筆**），上架時自動攔截處方藥促銷違規詞。
+- **門市知識庫合規管理**：管理營業時間、無障礙／親子設施與 **9 大分類**非處方日常照護用品優惠（`COMMERCE_DB` 預設 **78 筆**，含慢箋代領／出國一次領、隱私防火牆、操作教學、週末早晚班彙整），上架時自動攔截處方藥促銷違規詞與非法分類代碼。
 - **Grounded-Only 精簡即時問答**：即時檢索知識庫（`< 20ms`），每次最多回覆 **2 筆精簡重點**、保留完整電話不截斷、以精簡來源小標籤取代冗長摘要，遇醫療診斷或停藥提問以單句安全轉介。
 
 ---
@@ -39,7 +39,7 @@
 
 | 防護機制 | 實作說明 |
 | --- | --- |
-| **密碼登入與雙重資料隔離** | Cloudflare 正式版全面啟用 `CloudAuthGate` 登入閘門（PBKDF2-SHA256 100,000 次＋SHA-256 HttpOnly Cookie Session）；健康資料與商業資料實體隔離於兩座 D1 資料庫，藥師存取家庭 API 強制回傳 `HTTP 403`。 |
+| **密碼登入與雙重資料隔離** | Cloudflare 正式版全面啟用 `CloudAuthGate` 登入閘門（PBKDF2-SHA256 100,000 次＋SHA-256 HttpOnly Cookie Session＋`Cache-Control: no-store`＋虛擬雜湊防時序側通道）；B2B 核銷／知識庫異動強制 `PHARMACY_PARTNER` Session 與同源 CSRF、6 支 AI 端點強制家庭 Session（藥師 `403`）與上傳容量上限（音訊 10 MB／圖片 6 MB）；健康資料與商業資料實體隔離於兩座 D1 資料庫。 |
 | **隱私防火牆（HTTP 400）** | `GET /api/v1/ads/pharmacies` 僅接受 `district`、`ageGroup`、`gender` 去識別化白名單；若夾帶病史、過敏或處方藥名直接回傳 `400` 拒絕服務，符合《個資法》與《藥事法》。 |
 | **語音防幻覺（HTTP 422）** | 音訊過短或遇靜音、雜音、無清晰人聲時回傳 `[NO_SPEECH]` 與 `422` 提示重錄，絕不憑空編造症狀或血壓數值。 |
 | **人工覆核與防誤刪機制** | AI 診後摘要預設為待覆核草稿，發布後鎖定禁止誤按「取消此診」；刪除已完成紀錄須經明確的「刪除看診紀錄」紅色確認彈窗。 |
@@ -55,7 +55,7 @@
 - **地圖與視覺化**：`leaflet` + OpenStreetMap、`qrcode.react`（優惠券 QR Code）
 - **AI 與語言處理**：`@google/genai`（Google Gemini API，預設 `gemini-3.5-flash-lite`）、`opencc-js`（簡轉繁台灣用語）
 - **資料庫與持久化**：
-  - **`cloudflare-deploy` 分支**：雙實體隔離 **Cloudflare D1**（`care-companion-health-db` 儲存帳號／Session／`family_states` 樂觀鎖雲端同步；`care-companion-commerce-db` 儲存 17 家藥局／優惠券歸因／46 筆知識庫）＋ 裝置偏好 `localStorage`（`carecompanion_theme_mode`）
+  - **`cloudflare-deploy` 分支**：雙實體隔離 **Cloudflare D1**（`care-companion-health-db` 儲存帳號／Session／`family_states` 樂觀鎖雲端同步；`care-companion-commerce-db` 儲存 17 家藥局／優惠券歸因／**78 筆**合規知識庫）＋ 裝置偏好 `localStorage`（`carecompanion_theme_mode`）
   - **`main` 分支（Google AI Studio 相容版）**：版本化 `localStorage`（`carecompanion_app_state_v14`）＋ 離線暫存佇列＋記憶體版 17 家藥局與 23 筆預設優惠券／漏斗數據
 - **部署架構（雙分支）**：
   - `main`：Next.js Standalone（`server.js`），支援 **Google AI Studio** 與 **Cloud Run／Node.js** 部署
@@ -105,7 +105,7 @@
 │   └── test-personas.ts                # 5 組角色權限設定（4 位家庭端＋1 位藥師）
 ├── migrations/ & migrations-health/    # [Workers] 雙 D1 資料庫結構與 17 家藥局種子 SQL
 ├── public/images/                      # App Icon 與 17 張已壓縮台北市社區藥局情境圖檔
-├── PRD.md / WBS.md                     # 產品需求規格書（v1.7）與工作分解結構（v1.6）
+├── PRD.md / WBS.md                     # 產品需求規格書（v1.8）與工作分解結構（v1.7）
 └── server.js                           # Node / Cloud Run Standalone 啟動器
 ```
 
