@@ -1,6 +1,6 @@
 # 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
-- **文件版本**：v1.4（新增刪除看診紀錄與防誤刪確認彈窗，對齊 `main` 17 家藥局漏斗與 23 筆預設優惠券）
+- **文件版本**：v1.5（新增一鍵領取全部優惠券、修復行事曆同步、通過 38 項單元測試與 13 項線上 API 稽核）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
 - **技術棧**：Next.js 15（App Router / Standalone）、React 19、TypeScript 5.9、Tailwind CSS v4、Motion、Leaflet + OpenStreetMap、`@google/genai`（預設 `gemini-3.5-flash-lite`）、`opencc-js`、Lucide Icons、`qrcode.react`；Cloudflare Workers 分支採用 `vinext`、`@vinext/cloudflare`、`@cloudflare/vite-plugin`、`cf` 與雙隔離 **Cloudflare D1** 資料庫
 - **盤點日期**：2026-12-26
@@ -79,7 +79,7 @@
 | **2.3** | 三類被照護者建檔與串連核准 | 支援「我自己（本人）」、「成年家人」、「未成年兒童」；重複本人防呆；`careeLinkCode` 或同名同生年觸發串連核准與法定代理人同意 | `components/AddOrLinkCareeSheet.tsx`<br>`components/CareeManagementSheet.tsx` | 每位使用者限建 1 筆本人檔案；未成年強制法定代理人同意 |
 | **2.4** | 自述病史本人確認與退回修正 | 代填病史／過敏史先入 `pendingDraft`，保留原正式版；本人於首頁「確認無誤」或「退回並附註理由」 | `components/SelfReportedEditorSheet.tsx`<br>`components/HomeHubTab.tsx` | 未經本人確認不覆蓋正式版；退回後推播原編輯者修正 |
 | **3.1** | 首頁優先待辦提醒區 | 彙整檔案串連申請、自述病史退回待修、本人待確認更新三類高優先待辦並置頂呈現 | `components/HomeHubTab.tsx` | 有待處理事項時置頂顯示並可直接操作 |
-| **3.2** | 家庭月曆與焦點看診卡／快速操作 | 年月切換、門診狀態色點、慢箋期程標記、焦點看診卡與快速操作入口（語音記日常／新增看診／拍照建慢箋） | `components/HomeHubTab.tsx`<br>`lib/calendar-utils.ts`<br>`lib/home-utils.ts` | 清楚呈現當月排程與最近看診／紀錄入口 |
+| **3.2** | 家庭月曆與焦點看診卡／快速操作（跨頁同步） | 年月切換、門診狀態色點、慢箋期程標記、焦點看診卡（含刪除按鈕）與快速操作入口；行事曆展開態／檢視月份／選取日期提升至 `CareCompanionApp` 統一管理，新增跨月看診自動跳轉且刪除或切換分頁返回不重置 | `components/CareCompanionApp.tsx`<br>`components/HomeHubTab.tsx`<br>`lib/calendar-utils.ts`<br>`lib/home-utils.ts` | 新增跨月看診即刻顯現於日曆；刪除後停留在原月份即時更新 |
 | **3.3** | 點選日期彈出式提示框 | Modal 同步呈現當日門診與慢箋領藥，支援直接進診、標記已領藥、前往藥局、新增看診；支援 `×`／關閉／遮罩／`Esc` | `components/HomeHubTab.tsx` | 點選日期即彈出提示框且四種關閉方式皆正常 |
 | **3.4** | 當期慢箋三分格與提醒橫幅 | 呈現第 1/2/3 次領藥三分格（日期／執行人／時間／狀態／標記已領藥）、後續門診／歷史紀錄與提醒橫幅 | `components/PrescriptionRefillTriGrid.tsx`<br>`components/CalendarReminderBanners.tsx` | 任一期未領可直接核銷並同步停止該期催領 |
 | **4.1** | 日常紀錄雙頁籤介面 | 頂部雙頁籤切換「語音記日常」與「家人共同紀錄」，支援檢視與刪除誤記 | `components/DailyRecordHelperPanel.tsx`<br>`components/DailyRecordsTimelineView.tsx` | 切換頁籤由頂部顯示，時間軸依最新到最舊排序 |
@@ -90,13 +90,13 @@
 | **5.2** | 診前準備與跳過流程邏輯 | 5 題引導、行前清單、AI 生成提問（預設 `gemini-3.5-flash-lite`）與對話微調；支援 `preVisitSkipped=true` 跳過機制 | `components/VisitsTab.tsx`<br>`app/api/v1/visits/questions/generate/route.ts`<br>`app/api/v1/visits/questions/refine/route.ts` | 跳過診前準備進入看診當日不重複跳警告 |
 | **5.3** | 看診當日陪診工作區 | 顯示定稿提問勾選清單、過敏紅框警示、自述病史速查、現場陪診錄音與單據上傳 | `components/VisitsTab.tsx` | 陪診人於診間可單手勾選並即時錄音留存 |
 | **5.4** | 記錄看診結果與分享（3 步驟引導介面） | `VisitsTab` 頂部新增 `1 錄音／輸入` → `2 確認重點` → `3 分享家人` 進度條；整合錄音、文字與 AI 整理按鈕於步驟 1；空白狀態精簡提示、完成後提供「`修改重點`」；步驟 3 動態切換分享引導文案 | `components/VisitsTab.tsx`<br>`app/api/v1/visits/summary/convert/route.ts` | 三步驟視覺引導清楚，產出待覆核草稿並發布同步家人動態 |
-| **5.5** | 門診新建、取消鎖定與刪除看診紀錄 | 新增看診提供 17 個常用科別下拉選單＋「其他（自行輸入）」；已完成／已發布診次鎖定「`取消此診`」；另於 `VisitsTab` `⋯` 選單、`HomeHubTab` 清單與月曆彈窗提供「`刪除看診紀錄`」紅色確認彈窗，刪除後同步清除 `linkedNextVisitId` 與失效通知 | `components/AddVisitScheduleModal.tsx`<br>`components/VisitsTab.tsx`<br>`components/HomeHubTab.tsx`<br>`components/CareCompanionApp.tsx` | 確認彈窗明確區分取消／刪除警示，刪除後即時同步 D1 並留存家人動態 |
+| **5.5** | 門診新建、取消鎖定與刪除看診紀錄 | 新增看診提供 17 個常用科別下拉選單＋「其他（自行輸入）」；已完成／已發布診次鎖定「`取消此診`」；另於 `VisitsTab` `⋯` 選單（支援 `Esc` 關閉）、`HomeHubTab` 焦點看診卡／清單／月曆彈窗提供「`刪除看診紀錄`」紅色確認彈窗，刪除後同步清除 `linkedNextVisitId` 與失效通知 | `components/AddVisitScheduleModal.tsx`<br>`components/VisitsTab.tsx`<br>`components/HomeHubTab.tsx`<br>`components/CareCompanionApp.tsx` | 確認彈窗明確區分取消／刪除警示，刪除後即時同步 D1 與行事曆 |
 | **6.1** | 家人動態與未讀徽章 | 記錄家庭協作事件（病史確認、看診提醒、摘要發布、領藥核銷、檔案串連等），支援篩選與已讀 | `components/FamilyActivityTab.tsx` | 每次異動即時寫入並更新未讀徽章數 |
 | **6.2** | 通知深層導航 | 點擊任一通知自動切換對應被照護者、分頁、特定診次與子頁籤 | `components/FamilyActivityTab.tsx`<br>`components/CareCompanionApp.tsx` | 點擊通知精準直達目標畫面 |
 | **7.1** | 藥局與優惠雙頁籤架構 | 頂部雙頁籤區分「鄰近健保藥局」與「已存優惠券」，全站領取優惠券統一收斂顯示 | `components/PrescriptionsTab.tsx`<br>`components/SavedVouchersTabView.tsx` | 領券後統一收存於「已存優惠券」 |
 | **7.2** | 健保慢箋計算、OCR 與樂觀鎖 | 提前 10 天健保期程自動計算；支援處方箋／藥袋多圖拍照 OCR；前端核銷採 `expectedVersion` 樂觀鎖防重複領藥 | `lib/nhi-calculator.ts`<br>`lib/prescription-ocr.ts`<br>`app/api/v1/prescriptions/ocr/route.ts`<br>`components/AddPrescriptionModal.tsx` | 併發核銷阻斷重複標記並保留原核銷人與時間 |
 | **7.3** | 真實 Leaflet 地圖、17 間合作藥局與 17 張圖片 | 整合 **Leaflet + OpenStreetMap** 真實地圖與 Haversine 距離，涵蓋**台北市全部 12 行政區共 17 間合作藥局**；僅於選取藥局顯示標籤防重疊；列表模式固定高度捲動（`max-h-[360px]`）；導航連結靠左避讓浮動按鈕；17 張獨立壓縮圖（`900×672`，`71.2–152.4 KB`） | `components/RealPharmacyLeafletMap.tsx`<br>`components/SimulatedPharmacyMap.tsx`<br>`lib/calendar-utils.ts`<br>`migrations/0003_seed_more_pharmacies_and_coupons.sql`<br>`migrations/0005_seed_ten_more_pharmacies.sql` | 17 間藥局準確定位、`17/17` 圖片 `HTTP 200`、無 API Key 依賴 |
-| **7.4** | 合規防火牆、動態優惠碼與可用優先排序 | `/api/v1/ads/pharmacies` 攔截醫療隱私參數（HTTP `400`）；依 `pharmacyId` 配發專屬優惠碼前綴；領券通知不顯示代碼；「已存優惠券」可用優先排序；`COMMERCE_DB` 共 **28 筆歸因優惠券**（`CARE-DAAN-8821` 歸屬林雅婷） | `app/api/v1/ads/pharmacies/route.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`components/PrescriptionsTab.tsx`<br>`components/SavedVouchersTabView.tsx` | 夾帶病史參數即回傳 400；通知無代碼且可用券排最前 |
+| **7.4** | 合規防火牆、動態優惠碼與一鍵領取全部 | `/api/v1/ads/pharmacies` 攔截醫療隱私參數（HTTP `400`）；依 `pharmacyId` 配發專屬前綴；提供「`一鍵領取全部`」（略過已領、每批 4 筆呼叫 API、`onCouponsClaimedBatch` 單次寫入 D1、部分失敗提示）；通知不顯示代碼；`COMMERCE_DB` 共 28+ 筆（`main` 23 筆預設） | `app/api/v1/ads/pharmacies/route.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`components/PrescriptionsTab.tsx`<br>`components/CareCompanionApp.tsx`<br>`components/SavedVouchersTabView.tsx` | 夾帶病史回 400；一鍵領取略過重複且單次存檔，通知無代碼 |
 | **8.1** | 合作藥局核銷與轉換統計後台 | 藥師輸入優惠碼或點擊立即核銷（成功自動清空輸入框防誤按，API 對重複／跨店核銷回傳 `HTTP 409 Conflict`），補齊 17 家門市名稱對照，隱藏所有 `ph-*`／`05` 代號與測試範例框 | `components/PharmacyPartnerPortal.tsx`<br>`components/CouponCodeDisplay.tsx`<br>`app/api/v1/ads/conversions/redeem/route.ts` | 本店核銷更新 `REDEEMED`；跨店與重複核銷明確阻擋 |
 | **8.2** | 藥局知識庫管理（46 筆＋合規過濾） | `COMMERCE_DB` 預設 **46 筆合規知識庫**（涵蓋 17 間藥局與平台說明，`main` 亦同步擴充單機版），支援 CRUD 並攔截處方藥推銷詞；介面隱藏 `KB-*` 內部編號 | `app/api/v1/pharmacy/knowledge/route.ts`<br>`lib/pharmacy-rag-db.ts`<br>`components/PharmacyPartnerPortal.tsx` | 合規條目即時入 D1；違規處方藥促銷遭阻擋 |
 | **8.3** | Grounded-Only 精簡即時藥局問答 | 即時零幻覺知識庫檢索（`< 20ms`），每次最多回覆 **2 筆精簡重點**、保留完整電話不截斷、精簡來源小標籤與 2 顆短追問膠囊；醫療診斷／停藥問題改為單句安全轉介（移除重複警示框） | `components/PharmacyRagQaPanel.tsx`<br>`components/FloatingPharmacyHelper.tsx`<br>`app/api/v1/pharmacy/rag-qa/route.ts` | 回覆簡潔可掃讀、不截斷電話、醫療問題觸發轉介 |
@@ -239,6 +239,6 @@ sequenceDiagram
 | :--- | :--- |
 | `lib/gemini-stt.test.ts` | STT 模型設定、15 秒逾時保護、`[NO_SPEECH]` 防幻覺、MIME 標準化、簡轉繁、`AQ.` 金鑰優先標準端點與錯誤分類 |
 | `lib/home-utils.test.ts` | 首頁排程計算與狀態輔助函式 |
-| `lib/period-summary.test.ts` | 未看診期間狀態整理資料標準化與邊界處理 |
+| `lib/period-summary.test.ts` | 未看診期間狀態整理資料標準化與邊界處理（已改用相對今日動態日期，`38/38` 單元測試全數通過） |
 | `lib/prescription-ocr.test.ts` | 慢箋／藥袋 OCR 多圖輸入解析與欄位正規化 |
 | `lib/seed-data.test.ts` | 測試種子資料完整性、`v14` 快取鍵升級與舊版 `v13` 汰換驗證 |
