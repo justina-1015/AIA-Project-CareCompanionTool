@@ -40,14 +40,18 @@ function shortenText(raw: string, maxLen = 48): string {
 function formatCompactDocLine(doc: PharmacyKnowledgeDoc): string {
   const shortStore = doc.pharmacyName.split('（')[0].trim();
   const newTag = doc.isNewlyUploaded ? '【最新】' : '';
-  const summary = doc.priceOrOfferNote
-    ? shortenText(doc.priceOrOfferNote, 28)
-    : shortenText(doc.content, 44);
-  const detail =
-    doc.priceOrOfferNote && doc.content.length > 0 && !doc.priceOrOfferNote.includes('02-')
-      ? `${summary}（${shortenText(doc.content, 30)}）`
-      : summary;
-  return `• ${newTag}${shortStore}：${detail}`;
+  const phoneMatch = doc.content.match(/02-\d{4}-\d{4}/);
+
+  if (doc.priceOrOfferNote) {
+    const note = shortenText(doc.priceOrOfferNote, 36);
+    const extraPhone =
+      phoneMatch && !note.includes(phoneMatch[0]) && doc.category !== 'NON_RX_PRODUCTS'
+        ? `（${phoneMatch[0]}）`
+        : '';
+    return `• ${newTag}${shortStore}：${note}${extraPhone}`;
+  }
+
+  return `• ${newTag}${shortStore}：${shortenText(doc.content, 48)}`;
 }
 
 /**
