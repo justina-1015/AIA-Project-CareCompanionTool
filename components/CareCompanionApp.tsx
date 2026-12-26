@@ -9,9 +9,11 @@ import {
   FileHeart,
   KeyRound,
   MessageCircleHeart,
+  Moon,
   Plus,
   RefreshCw,
   SlidersHorizontal,
+  Sun,
   UserCog,
   UserPlus,
   Users,
@@ -134,6 +136,29 @@ export default function CareCompanionApp() {
     SEED_CAREGIVERS[0].userId
   );
   const [elderMode, setElderMode] = useState(false);
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light';
+    try {
+      return window.localStorage.getItem('carecompanion_theme_mode') === 'dark'
+        ? 'dark'
+        : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark-mode', themeMode === 'dark');
+    try {
+      window.localStorage.setItem('carecompanion_theme_mode', themeMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [themeMode]);
+
+  const toggleThemeMode = useCallback(() => {
+    setThemeMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
   const browserOffline = useSyncExternalStore(
     subscribeOnlineStatus,
     getOfflineSnapshot,
@@ -1606,6 +1631,31 @@ export default function CareCompanionApp() {
                 {elderMode ? '已開啟' : '關閉'}
               </span>
             </button>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={themeMode === 'dark'}
+              data-testid="settings-theme-toggle-btn"
+              onClick={toggleThemeMode}
+              className={`w-full flex items-center justify-between px-4 min-h-[54px] rounded-2xl text-sm font-bold border transition-colors ${
+                themeMode === 'dark'
+                  ? 'border-[#2A9D8F] bg-[#EBF8F6] text-[#1F7A6F]'
+                  : 'border-[#EFE6DD] bg-[#FFFFFF] text-[#2B2D42]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                {themeMode === 'dark' ? (
+                  <Moon className="h-5 w-5 text-[#2A9D8F] shrink-0" />
+                ) : (
+                  <Sun className="h-5 w-5 text-[#E07A38] shrink-0" />
+                )}
+                <span>外觀模式（深色／明亮）</span>
+              </span>
+              <span className="text-xs font-bold shrink-0">
+                {themeMode === 'dark' ? '深色模式' : '明亮模式'}
+              </span>
+            </button>
           </div>
 
           {/* 2. 家人檔案管理 */}
@@ -1723,6 +1773,8 @@ export default function CareCompanionApp() {
         activePersona={activePersona}
         claimedCoupons={claimedCoupons}
         elderMode={elderMode}
+        themeMode={themeMode}
+        onToggleThemeMode={toggleThemeMode}
         onCouponRedeemed={(updated) => {
           setClaimedCoupons((prev) =>
             prev.map((c) =>
@@ -1844,6 +1896,26 @@ export default function CareCompanionApp() {
               <span className="hidden sm:inline">
                 {elderMode ? '大字：開' : '大字模式'}
               </span>
+            </button>
+
+            {/* Button 2.5: 深色／明亮模式切換 */}
+            <button
+              type="button"
+              data-testid="header-theme-toggle-btn"
+              onClick={toggleThemeMode}
+              aria-label={themeMode === 'dark' ? '切換為明亮模式' : '切換為深色模式'}
+              title={themeMode === 'dark' ? '切換為明亮模式' : '切換為深色模式'}
+              className={`inline-flex items-center justify-center rounded-xl min-h-[44px] min-w-[40px] sm:min-w-[44px] shrink-0 transition-colors active:scale-95 ${
+                themeMode === 'dark'
+                  ? 'bg-[#2A9D8F]/20 text-[#5CD6C8]'
+                  : 'text-[#6B7280] hover:text-[#2B2D42] hover:bg-[#F5EDE4]'
+              }`}
+            >
+              {themeMode === 'dark' ? (
+                <Sun className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <Moon className="h-5 w-5" aria-hidden="true" />
+              )}
             </button>
 
             {/* Button 3: 低調的切換帳號小圖示按鈕 */}

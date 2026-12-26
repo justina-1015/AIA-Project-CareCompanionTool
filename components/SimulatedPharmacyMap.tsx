@@ -153,7 +153,7 @@ export default function SimulatedPharmacyMap({
         /* Clean Compact List Mode */
         <div
           data-testid="pharmacy-list-viewport"
-          className="divide-y divide-[#EFE6DD]"
+          className="divide-y divide-[#EFE6DD] max-h-[360px] overflow-y-auto overscroll-contain"
         >
           {rankedPharmacies.map(({ pharmacy, meters, walkMinutes }) => {
             const isSelected =

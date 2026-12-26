@@ -948,25 +948,79 @@ export default function VisitsTab({
         </AccessibleAlert>
       )}
 
+      {/* Crisp 3-Step Guided Progress Bar */}
+      {(() => {
+        const hasInput = Boolean(recordedAudio || manualTranscript.trim());
+        const step1Done = Boolean(summary || hasInput);
+        const step2Done = Boolean(summary);
+        const step3Done = summary?.publishStatus === 'PUBLISHED';
+        const steps = [
+          { num: '1', label: '錄音／輸入', done: step1Done, active: !step2Done },
+          { num: '2', label: '確認重點', done: step2Done, active: step2Done && !step3Done },
+          { num: '3', label: '分享家人', done: step3Done, active: step3Done },
+        ];
+        return (
+          <div
+            aria-label="紀錄看診結果步驟進度"
+            className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F5EDE4] p-2 border border-[#EFE6DD]"
+          >
+            {steps.map((s) => (
+              <div
+                key={s.num}
+                className={`rounded-xl px-2 py-2 flex items-center justify-center gap-1.5 text-xs sm:text-sm font-extrabold transition-colors ${
+                  s.done
+                    ? 'bg-[#EBF8F6] text-[#1F7A6F] border border-[#BBE5DF]'
+                    : s.active
+                      ? 'bg-[#FFFFFF] text-[#C05621] border border-[#F6D5BE] shadow-xs'
+                      : 'text-[#6B7280]'
+                }`}
+              >
+                <span
+                  className={`h-5 w-5 rounded-full text-[11px] flex items-center justify-center shrink-0 font-mono ${
+                    s.done
+                      ? 'bg-[#2A9D8F] text-white'
+                      : s.active
+                        ? 'bg-[#E07A38] text-white'
+                        : 'bg-[#E5DDD5] text-[#6B7280]'
+                  }`}
+                >
+                  {s.done ? '✓' : s.num}
+                </span>
+                <span className="truncate">{s.label}</span>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
       {/* ================================================================= */}
-      {/* 步驟 1：單層白卡，將「門診陪診錄音」與「開始語音輸入」推回首屏視覺主角 */}
+      {/* 步驟 1：錄音或寫下醫師交代（整合 AI 整理按鈕，一條龍操作不迷路） */}
       {/* ================================================================= */}
       <AccessibleCard className="space-y-4">
+        <div className="space-y-0.5">
+          <h2 className="text-base sm:text-lg font-extrabold text-[#2B2D42]">
+            步驟 1｜錄音或寫下醫師交代
+          </h2>
+          <p className="text-xs sm:text-sm text-[#6B7280] leading-relaxed">
+            二選一即可：直接錄下看診內容，或在下方打字補充（支援國台語）。
+          </p>
+        </div>
+
         <VoiceRecorderControl
           flat
           hero
-          label="門診陪診錄音"
+          label="開始看診錄音"
           helperText={
             autoGenerateSummary
-              ? '支援國語、台語與國台語夾雜，停止錄音後自動轉文字並一鍵生成三段式摘要'
-              : '支援國語、台語與國台語夾雜，停止錄音後自動轉繁體中文供編輯'
+              ? '按「停止錄音」後會自動整理重點'
+              : '按「停止錄音」後會先轉成文字，方便修改'
           }
           elderMode={elderMode}
           autoTranscribe={!isOffline}
           isOffline={isOffline}
           contextHint={`門診陪診錄音：${activeCaree.nickname}於${activeVisit.hospitalName}${activeVisit.department}看診，保留醫囑、用藥調整與下次回診時間`}
           isProcessing={convertingSummary}
-          processingLabel="✨ AI 一鍵整理重點中..."
+          processingLabel="AI 整理重點中..."
           onRecordingComplete={(p) => setRecordedAudio(p)}
           onTranscribed={handleVoiceTranscribed}
           onTranscribeError={(msg) => setPostVisitError(msg)}
@@ -974,20 +1028,13 @@ export default function VisitsTab({
           onClear={() => setRecordedAudio(null)}
         />
 
-        {/* 預設開啟：錄音完自動語轉文並一鍵生成摘要 */}
+        {/* Compact Auto-Summary Switch */}
         <label
           htmlFor="visit-auto-generate-toggle"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-[#BBE5DF] bg-[#EBF8F6]/75 px-3.5 py-2.5 min-h-[48px] cursor-pointer touch-manipulation select-none [-webkit-tap-highlight-color:transparent]"
+          className="flex items-center justify-between gap-3 rounded-xl bg-[#EBF8F6]/70 border border-[#BBE5DF] px-3.5 py-2 min-h-[44px] cursor-pointer touch-manipulation select-none [-webkit-tap-highlight-color:transparent]"
         >
-          <span className="min-w-0 flex-1 space-y-0.5">
-            <span className="block text-sm font-extrabold text-[#1F7A6F] break-words whitespace-normal leading-snug">
-              ⚡ 錄音完自動語轉文並一鍵生成摘要
-            </span>
-            <span className="block text-xs text-[#4B5563] break-words whitespace-normal leading-relaxed">
-              {autoGenerateSummary
-                ? '停止錄音後自動寫入逐字稿，並產出「就診重點、醫師交代、用藥追蹤」草稿'
-                : '僅自動轉為繁體中文文字，編輯完再手動點「AI 整理重點」'}
-            </span>
+          <span className="text-xs sm:text-sm font-bold text-[#1F7A6F]">
+            錄完自動用 AI 整理重點
           </span>
           <span className="relative inline-flex items-center shrink-0">
             <input
@@ -1001,7 +1048,7 @@ export default function VisitsTab({
             />
             <span
               aria-hidden="true"
-              className="w-12 h-7 rounded-full bg-[#D1D5DB] peer-checked:bg-[#2A9D8F] peer-disabled:opacity-50 transition-colors flex items-center px-1"
+              className="w-11 h-6 rounded-full bg-[#D1D5DB] peer-checked:bg-[#2A9D8F] peer-disabled:opacity-50 transition-colors flex items-center px-0.5"
             >
               <span
                 className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
@@ -1012,12 +1059,19 @@ export default function VisitsTab({
           </span>
         </label>
 
-        <div className="pt-3.5 border-t border-[#EFE6DD] space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-sm font-bold text-[#2B2D42]">
-              文字補充或醫師交代
-            </label>
-          </div>
+        {/* Clean Divider: Or Type Manually */}
+        <div className="flex items-center gap-3 pt-1">
+          <div className="h-px flex-1 bg-[#EFE6DD]" />
+          <span className="text-xs font-bold text-[#6B7280] shrink-0">
+            或直接打字補充
+          </span>
+          <div className="h-px flex-1 bg-[#EFE6DD]" />
+        </div>
+
+        <div className="space-y-2.5">
+          <label className="text-sm font-bold text-[#2B2D42] block">
+            文字補充或醫師交代
+          </label>
 
           <textarea
             value={manualTranscript}
@@ -1031,7 +1085,7 @@ export default function VisitsTab({
             <span className="text-xs text-[#6B7280]">
               {photoFileName
                 ? `已附加單據：${photoFileName}`
-                : '可選填附上藥袋或預約單照片'}
+                : '選填：藥袋或預約單照片'}
             </span>
             <label className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5EDE4] hover:bg-[#ECE0D3] px-3 min-h-[44px] text-xs sm:text-sm font-bold text-[#2B2D42] cursor-pointer shrink-0 transition-colors">
               <Camera className="h-4 w-4 text-[#2A9D8F] shrink-0" />
@@ -1045,51 +1099,12 @@ export default function VisitsTab({
             </label>
           </div>
         </div>
-      </AccessibleCard>
-
-      {/* ================================================================= */}
-      {/* 步驟 2：AI 整理重點與回診日（次要操作改用暖灰底，不與開始錄音搶焦點） */}
-      {/* ================================================================= */}
-      <div ref={summaryDraftRef} className="scroll-mt-4">
-      <AccessibleCard className="space-y-4">
-        <div className="space-y-0.5">
-          <h2 className="text-base sm:text-lg font-extrabold text-[#2B2D42]">
-            2. AI 整理重點與回診日
-          </h2>
-          <p className="text-xs sm:text-sm text-[#6B7280]">
-            將錄音或文字自動整理為重點條列並偵測下次回診日
-          </p>
-        </div>
 
         {postVisitError && (
           <AccessibleAlert tone="rose" onDismiss={() => setPostVisitError(null)}>
             {postVisitError}
           </AccessibleAlert>
         )}
-
-        <AccessibleButton
-          type="button"
-          variant="secondary"
-          fullWidth
-          elderMode={elderMode}
-          onClick={() => void handleConvertSummary()}
-          disabled={voicePipelineBusy}
-        >
-          {convertingSummary ? (
-            <Loader2 className="h-5 w-5 animate-spin shrink-0 text-[#2A9D8F]" />
-          ) : (
-            <Sparkles className="h-5 w-5 shrink-0 text-[#2A9D8F]" />
-          )}
-          <span>
-            {convertingSummary
-              ? '✨ AI 一鍵整理重點中...'
-              : isVoiceTranscribing
-                ? '⏳ 國台語語音轉繁體中文中...'
-                : summary
-                  ? '重新用 AI 整理看診重點與回診日'
-                  : 'AI 整理重點與回診日'}
-          </span>
-        </AccessibleButton>
 
         {postVisitNoApiNotice && (
           <div
@@ -1102,6 +1117,47 @@ export default function VisitsTab({
             </span>
           </div>
         )}
+
+        <AccessibleButton
+          type="button"
+          variant={manualTranscript.trim() || recordedAudio ? 'blue' : 'secondary'}
+          fullWidth
+          elderMode={elderMode}
+          onClick={() => void handleConvertSummary()}
+          disabled={voicePipelineBusy}
+        >
+          {convertingSummary ? (
+            <Loader2 className="h-5 w-5 animate-spin shrink-0" />
+          ) : (
+            <Sparkles className="h-5 w-5 shrink-0" />
+          )}
+          <span>
+            {convertingSummary
+              ? 'AI 整理重點中...'
+              : isVoiceTranscribing
+                ? '語音轉文字中...'
+                : summary
+                  ? '重新整理看診重點'
+                  : '用 AI 整理看診重點'}
+          </span>
+        </AccessibleButton>
+      </AccessibleCard>
+
+      {/* ================================================================= */}
+      {/* 步驟 2：確認重點與下次回診（有資料才展開，空白時精簡提示） */}
+      {/* ================================================================= */}
+      <div ref={summaryDraftRef} className="scroll-mt-4">
+      <AccessibleCard className="space-y-4">
+        <div className="space-y-0.5">
+          <h2 className="text-base sm:text-lg font-extrabold text-[#2B2D42]">
+            步驟 2｜確認重點與下次回診
+          </h2>
+          <p className="text-xs sm:text-sm text-[#6B7280] leading-relaxed">
+            {summary
+              ? '請確認內容是否正確，有需要可點「修改重點」。'
+              : '完成步驟 1 後，整理好的「就診重點、醫師交代、回診日」會顯示在這裡。'}
+          </p>
+        </div>
 
         {/* Inline Structured Summary & Next Visit Detection */}
         {summary && (
@@ -1325,7 +1381,7 @@ export default function VisitsTab({
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[#BBE5DF] bg-[#FFFFFF] hover:bg-[#EBF8F6] px-3.5 min-h-[44px] text-sm font-bold text-[#1F7A6F]"
                   >
                     <Edit3 className="h-4 w-4 text-[#2A9D8F] shrink-0" />
-                    <span>手動編修重點</span>
+                    <span>修改重點</span>
                   </button>
                 </div>
               </div>
@@ -1336,28 +1392,32 @@ export default function VisitsTab({
       </div>
 
       {/* ================================================================= */}
-      {/* 步驟 3：一鍵發布分享給家人 */}
+      {/* 步驟 3：分享給家人 */}
       {/* ================================================================= */}
       <AccessibleCard className="space-y-3.5">
         <div className="space-y-0.5">
           <h2 className="text-base sm:text-lg font-extrabold text-[#2B2D42]">
-            3. 一鍵發布分享給家人
+            步驟 3｜分享給家人
           </h2>
           <p className="text-xs sm:text-sm text-[#6B7280] leading-relaxed">
-            發布後將同步至「家人動態」，讓未到場的家人掌握醫囑與回診日。
+            {summary?.publishStatus === 'PUBLISHED'
+              ? '已同步到「家人動態」；若剛修改內容，可點下方按鈕重新分享。'
+              : summary || manualTranscript.trim()
+                ? '確認上方內容無誤後，點擊下方按鈕即可通知全家人。'
+                : '整理好重點或輸入文字後，就可以一鍵分享到「家人動態」。'}
           </p>
         </div>
 
         {summary?.publishedAt && (
           <p className="text-xs font-semibold text-[#1F7A6F] tabular-nums">
-            已由 {summary.publishedByName} 發布於{' '}
+            已由 {summary.publishedByName} 分享於{' '}
             {formatDateTimeTw(summary.publishedAt)}
           </p>
         )}
 
         <AccessibleButton
           type="button"
-          variant="blue"
+          variant={summary || manualTranscript.trim() ? 'orange' : 'secondary'}
           fullWidth
           elderMode={elderMode}
           onClick={handlePublishNow}
@@ -1366,8 +1426,8 @@ export default function VisitsTab({
           <Send className="h-4 w-4 shrink-0" />
           <span>
             {summary?.publishStatus === 'PUBLISHED'
-              ? '重新發布更新給家人'
-              : '一鍵發布分享給家人'}
+              ? '更新並重新分享'
+              : '分享給家人'}
           </span>
         </AccessibleButton>
       </AccessibleCard>
@@ -1391,12 +1451,12 @@ export default function VisitsTab({
               />
               <span className="min-w-0">
                 <span className="block text-base font-extrabold text-[#2B2D42] break-words whitespace-normal">
-                  需要看診前準備清單？點此{preVisitExpanded ? '收合' : '展開'}
+                  看診前準備（提問清單與證件確認）
                 </span>
                 <span className="block text-xs sm:text-sm text-[#6B7280] break-words whitespace-normal">
                   {activeVisit.doctorQuestions.length > 0
-                    ? `已整理 ${activeVisit.doctorQuestions.length} 項醫師提問與出發確認`
-                    : '選用功能：引導整理提問清單與出發前 3 項證件確認'}
+                    ? `已準備 ${activeVisit.doctorQuestions.length} 題醫師提問，點此${preVisitExpanded ? '收合' : '查看'}`
+                    : `尚未看診可點此${preVisitExpanded ? '收合' : '展開'}準備`}
                 </span>
               </span>
             </span>
