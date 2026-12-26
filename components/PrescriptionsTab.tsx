@@ -42,6 +42,7 @@ interface PrescriptionsTabProps {
     pharmacyId: string
   ) => void;
   onCouponClaimed: (attribution: ClaimedAttribution) => void;
+  onCouponsClaimedBatch?: (attributions: ClaimedAttribution[]) => void;
   onOpenPharmacyHelper: () => void;
   onJumpToHome?: () => void;
 }
@@ -60,6 +61,7 @@ export default function PrescriptionsTab({
   onChangeSubTab,
   onSelectPrescriptionPharmacy,
   onCouponClaimed,
+  onCouponsClaimedBatch,
   onOpenPharmacyHelper,
   onJumpToHome,
 }: PrescriptionsTabProps) {
@@ -83,6 +85,7 @@ export default function PrescriptionsTab({
   const [pharmacies, setPharmacies] = useState<PharmacyPartner[]>([]);
   const [loadedQueryKey, setLoadedQueryKey] = useState<string>('');
   const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [claimingAll, setClaimingAll] = useState(false);
   const [selectedMapPick, setSelectedMapPick] = useState<{
     careeId: string;
     pharmacyId: string;
@@ -133,6 +136,70 @@ export default function PrescriptionsTab({
 
   const isCouponClaimed = (pharmacy: PharmacyPartner) =>
     Boolean(findClaimedCoupon(pharmacy));
+
+  const unclaimedPharmacies = pharmacies.filter((p) => !isCouponClaimed(p));
+
+  const handleClaimAllCoupons = async () => {
+    if (claimingAll) return;
+    if (unclaimedPharmacies.length === 0) {
+      onChangeSubTab('vouchers');
+      return;
+    }
+
+    setClaimingAll(true);
+    const newlyClaimed: ClaimedAttribution[] = [];
+    let failedCount = 0;
+
+    try {
+      // Gentle batch size (4) to avoid hammering Workers/D1 concurrently
+      const batchSize = 4;
+      for (let i = 0; i < unclaimedPharmacies.length; i += batchSize) {
+        const batch = unclaimedPharmacies.slice(i, i + batchSize);
+        const results = await Promise.allSettled(
+          batch.map(async (pharmacy) => {
+            const res = await fetch('/api/v1/ads/attributions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ pharmacyId: pharmacy.pharmacyId }),
+            });
+            const data = (await res.json()) as {
+              attribution?: ClaimedAttribution;
+            };
+            if (!res.ok || !data.attribution) {
+              throw new Error('claim failed');
+            }
+            return data.attribution;
+          })
+        );
+        for (const r of results) {
+          if (r.status === 'fulfilled') {
+            newlyClaimed.push(r.value);
+          } else {
+            failedCount += 1;
+          }
+        }
+      }
+
+      if (newlyClaimed.length > 0) {
+        if (onCouponsClaimedBatch) {
+          onCouponsClaimedBatch(newlyClaimed);
+        } else {
+          for (const attr of newlyClaimed) {
+            onCouponClaimed(attr);
+          }
+        }
+        setSuccessAlert(
+          failedCount > 0
+            ? `已領取 ${newlyClaimed.length} 張優惠券（存入「已存優惠券」），另有 ${failedCount} 張暫時失敗，請稍後再試。`
+            : `已一鍵領取 ${newlyClaimed.length} 張優惠券，全數存入「已存優惠券」！`
+        );
+      } else if (failedCount > 0) {
+        setSuccessAlert('目前無法領取優惠券，請稍後再試一次。');
+      }
+    } finally {
+      setClaimingAll(false);
+    }
+  };
 
   const handleClaimCoupon = async (pharmacy: PharmacyPartner) => {
     const existing = findClaimedCoupon(pharmacy);
@@ -269,6 +336,48 @@ export default function PrescriptionsTab({
             </div>
           ) : (
             <div className="space-y-6">
+              {pharmacies.length > 0 && (
+                <div className="rounded-2xl border border-[#BBE5DF] bg-[#EBF8F6] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex items-center gap-2.5">
+                    <Ticket className="h-5 w-5 text-[#2A9D8F] shrink-0" />
+                    <p className="text-sm font-bold text-[#1F7A6F] leading-snug">
+                      {unclaimedPharmacies.length > 0
+                        ? `共 ${pharmacies.length} 家藥局 · 尚有 ${unclaimedPharmacies.length} 張可領`
+                        : `已領取全部 ${pharmacies.length} 家優惠券`}
+                    </p>
+                  </div>
+                  {unclaimedPharmacies.length > 0 ? (
+                    <button
+                      type="button"
+                      data-testid="claim-all-coupons-btn"
+                      disabled={claimingAll || Boolean(claimingId)}
+                      onClick={() => void handleClaimAllCoupons()}
+                      className="min-h-[44px] px-4 rounded-xl bg-[#2A9D8F] hover:bg-[#21867A] active:scale-[0.98] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all disabled:opacity-60"
+                    >
+                      {claimingAll ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                          <span>領取中…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Ticket className="h-4 w-4 shrink-0" />
+                          <span>一鍵領取全部</span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onChangeSubTab('vouchers')}
+                      className="min-h-[44px] px-3 rounded-xl text-sm font-bold text-[#1F7A6F] hover:bg-[#DDF2EE] whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      前往查看 →
+                    </button>
+                  )}
+                </div>
+              )}
+
               <SimulatedPharmacyMap
                 careeNickname={activeCaree.nickname}
                 careeAddress={careeAddress}

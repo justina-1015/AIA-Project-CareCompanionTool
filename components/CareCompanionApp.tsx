@@ -2253,6 +2253,29 @@ export default function CareCompanionApp() {
                           '已領取優惠券，已存入「已存優惠券」！'
                         );
                       }}
+                      onCouponsClaimedBatch={(attrs) => {
+                        setClaimedCoupons((prev) => {
+                          const existingPharmacyIds = new Set(
+                            prev
+                              .filter((item) => item.ownerUserId === currentUser.userId)
+                              .map((item) => item.pharmacyId)
+                          );
+                          const toAdd: ClaimedAttribution[] = [];
+                          for (const attr of attrs) {
+                            if (!existingPharmacyIds.has(attr.pharmacyId)) {
+                              existingPharmacyIds.add(attr.pharmacyId);
+                              toAdd.push({
+                                ...attr,
+                                ownerUserId: currentUser.userId,
+                              });
+                            }
+                          }
+                          return toAdd.length > 0 ? [...toAdd, ...prev] : prev;
+                        });
+                        showToast(
+                          `已一鍵領取 ${attrs.length} 張優惠券，全數存入「已存優惠券」！`
+                        );
+                      }}
                     />
                   )}
                 </motion.div>
