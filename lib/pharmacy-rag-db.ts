@@ -373,16 +373,32 @@ export async function retrieveRelevantKnowledge(
       score += 7;
     }
     if (
-      /(優惠碼|優惠券|條碼|qr|barcode|核銷|怎麼用|操作|隱私|效期)/.test(queryLower) &&
-      doc.category === 'PROMO_AND_GUIDE'
+      /(優惠碼|優惠券|折扣碼|折抵|折\s*\d+|滿額|免運|條碼|qr|barcode|核銷|怎麼用|操作|隱私|效期|划算|總共|多少錢|welcome100|health250|rest90|energy150|freeship)/.test(
+        queryLower
+      ) &&
+      (doc.category === 'PROMO_AND_GUIDE' ||
+        /(優惠代碼|優惠碼|折扣碼|welcome100|health250|rest90|energy150|freeship|不適用優惠)/.test(
+          `${titleLower} ${offerLower} ${contentLower}`
+        ))
     ) {
-      score += 8;
+      score += 10;
     }
     if (
-      /(血壓計|分藥盒|耳溫槍|鼻腔|用品|商品|輔具|保健|推薦)/.test(queryLower) &&
+      /(血壓計|分藥盒|耳溫槍|鼻腔|用品|商品|輔具|保健|推薦|護膝|護腰|鈣|鎂|益生菌|酵素|b群|維骨力|芝麻素|薑黃|葉黃素|合購|組)/.test(
+        queryLower
+      ) &&
       doc.category === 'NON_RX_PRODUCTS'
     ) {
-      score += 6;
+      score += 7;
+    }
+    // 精準命中英文優惠碼時給予最高加權，確保折扣規則一定進入 <context>
+    const couponCodes = queryLower.match(/\b(welcome100|health250|rest90|energy150|freeship)\b/g);
+    if (couponCodes) {
+      for (const code of couponCodes) {
+        if (`${titleLower} ${offerLower} ${kwLower} ${contentLower}`.includes(code)) {
+          score += 20;
+        }
+      }
     }
 
     if (

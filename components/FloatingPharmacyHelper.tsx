@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { AccessibleAlert } from './ui/AccessiblePrimitives';
+import FormattedRagMessage from './FormattedRagMessage';
 import {
   fetchWithTimeout,
   isAbortOrTimeoutError,
@@ -109,7 +110,7 @@ export default function FloatingPharmacyHelper({
             audience: 'FAMILY',
           }),
         },
-        20_000
+        25_000
       );
       const data = await parseJsonSafe<RagQaResponse & { error?: string }>(res);
       if (!res.ok || typeof data.answer !== 'string') {
@@ -260,13 +261,20 @@ export default function FloatingPharmacyHelper({
                           : 'bg-white border border-[#DFD6CC] text-[#2B2D42] rounded-bl-md'
                       }`}
                     >
-                      <p
-                        className={`leading-relaxed whitespace-pre-line break-words ${
-                          elderMode ? 'text-base' : 'text-sm'
-                        } ${m.role === 'user' ? 'font-medium' : 'font-normal'}`}
-                      >
-                        {m.text}
-                      </p>
+                      {m.role === 'assistant' ? (
+                        <FormattedRagMessage
+                          text={m.text}
+                          className={elderMode ? 'text-base' : 'text-sm'}
+                        />
+                      ) : (
+                        <p
+                          className={`leading-relaxed whitespace-pre-line break-words font-medium ${
+                            elderMode ? 'text-base' : 'text-sm'
+                          }`}
+                        >
+                          {m.text}
+                        </p>
+                      )}
 
                       {m.isMedicalRedirect && (
                         <p className="rounded-lg bg-[#FFF4EC] border border-[#F6D5BE] px-2.5 py-1.5 text-xs font-bold text-[#B84E14] flex items-center gap-1.5">
@@ -279,14 +287,14 @@ export default function FloatingPharmacyHelper({
                         m.citations &&
                         m.citations.length > 0 && (
                           <div className="border-t border-[#E6DDD3] pt-2 flex flex-wrap items-center gap-1.5">
-                            <span className="text-[11px] font-bold text-[#1F7A6F] inline-flex items-center gap-1">
+                            <span className="text-xs font-bold text-[#1F7A6F] inline-flex items-center gap-1">
                               <BookOpen className="h-3 w-3 shrink-0" />
                               <span>來源：</span>
                             </span>
                             {m.citations.map((c) => (
                               <span
                                 key={c.docId}
-                                className="rounded-lg bg-[#F3EFEA] border border-[#E2D9CF] px-2 py-0.5 text-[11px] font-semibold text-[#5B6874]"
+                                className="rounded-lg bg-[#F3EFEA] border border-[#E2D9CF] px-2 py-0.5 text-xs font-semibold text-[#5B6874]"
                               >
                                 {c.pharmacyName.split('（')[0]}
                                 {c.isNewlyUploaded ? ' · 新' : ''}
