@@ -1,21 +1,25 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   Check,
   ExternalLink,
   List,
+  Loader2,
   Map as MapIcon,
   MapPin,
 } from 'lucide-react';
-import RealPharmacyLeafletMap from './RealPharmacyLeafletMap';
 import {
   estimateHomeLatLng,
+  formatDistanceLabel,
   getPharmacyLatLng,
   haversineDistanceMeters,
   type GeoLatLng,
 } from '@/lib/calendar-utils';
 import type { PharmacyPartner } from '@/lib/types';
+
+// Lazy-load Leaflet map so initial Login/Home/Records bundles stay lean
+const RealPharmacyLeafletMap = lazy(() => import('./RealPharmacyLeafletMap'));
 
 export interface PharmacyWithDistance {
   pharmacy: PharmacyPartner;
@@ -29,6 +33,7 @@ interface SimulatedPharmacyMapProps {
   careeAddress: string;
   careeDistrict: string;
   pharmacies: PharmacyPartner[];
+  rankedPharmacies?: PharmacyWithDistance[];
   selectedPharmacyId: string | null;
   onSelectPharmacy: (pharmacyId: string) => void;
 }
@@ -53,15 +58,20 @@ export default function SimulatedPharmacyMap({
   careeAddress,
   careeDistrict,
   pharmacies,
+  rankedPharmacies: precomputedRanked,
   selectedPharmacyId,
   onSelectPharmacy,
 }: SimulatedPharmacyMapProps) {
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
-  const homeLatLng = estimateHomeLatLng(careeAddress, careeDistrict);
-  const rankedPharmacies = sortPharmaciesByAddress(
-    pharmacies,
-    careeAddress,
-    careeDistrict
+  const homeLatLng = useMemo(
+    () => estimateHomeLatLng(careeAddress, careeDistrict),
+    [careeAddress, careeDistrict]
+  );
+  const rankedPharmacies = useMemo(
+    () =>
+      precomputedRanked ??
+      sortPharmaciesByAddress(pharmacies, careeAddress, careeDistrict),
+    [precomputedRanked, pharmacies, careeAddress, careeDistrict]
   );
   const activeEntry =
     rankedPharmacies.find(
@@ -70,11 +80,12 @@ export default function SimulatedPharmacyMap({
     rankedPharmacies[0] ??
     null;
 
-  const googleMapsUrl = activeEntry
-    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-        `${activeEntry.pharmacy.name.split('（')[0]} ${activeEntry.pharmacy.address}`
-      )}`
-    : null;
+  const googleMapsUrl = useMemo(() => {
+    if (!activeEntry) return null;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+      `${activeEntry.pharmacy.name.split('（')[0]} ${activeEntry.pharmacy.address}`
+    )}`;
+  }, [activeEntry]);
 
   return (
     <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFFFF] overflow-hidden shadow-[0_2px_10px_rgba(43,45,66,0.05)]">
@@ -125,13 +136,22 @@ export default function SimulatedPharmacyMap({
 
       {viewMode === 'map' ? (
         <div>
-          <RealPharmacyLeafletMap
-            careeNickname={careeNickname}
-            homeLatLng={homeLatLng}
-            rankedPharmacies={rankedPharmacies}
-            selectedPharmacyId={activeEntry?.pharmacy.pharmacyId ?? null}
-            onSelectPharmacy={onSelectPharmacy}
-          />
+          <Suspense
+            fallback={
+              <div className="h-[280px] sm:h-[320px] w-full bg-[#EAECE6] flex items-center justify-center gap-2 text-sm font-semibold text-[#5B6874]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#2A9D8F]" />
+                <span>載入藥局地圖中…</span>
+              </div>
+            }
+          >
+            <RealPharmacyLeafletMap
+              careeNickname={careeNickname}
+              homeLatLng={homeLatLng}
+              rankedPharmacies={rankedPharmacies}
+              selectedPharmacyId={activeEntry?.pharmacy.pharmacyId ?? null}
+              onSelectPharmacy={onSelectPharmacy}
+            />
+          </Suspense>
           {activeEntry && googleMapsUrl && (
             <div className="border-t border-[#EFE6DD] bg-[#FFFBF7] px-4 py-2.5 pr-16 md:pr-4 flex flex-col items-start gap-1">
               <p className="text-xs font-semibold text-[#5B6874] break-words w-full">
@@ -175,11 +195,8 @@ export default function SimulatedPharmacyMap({
                     {pharmacy.name}
                   </p>
                   <p className="text-xs sm:text-sm text-[#6B7280] tabular-nums">
-                    距住家約{' '}
-                    {meters >= 1000
-                      ? `${(meters / 1000).toFixed(1)} 公里`
-                      : `${meters} 公尺`}{' '}
-                    · 步行約 {walkMinutes} 分鐘
+                    距住家約 {formatDistanceLabel(meters)} · 步行約{' '}
+                    {walkMinutes} 分鐘
                   </p>
                 </div>
                 {isSelected && (

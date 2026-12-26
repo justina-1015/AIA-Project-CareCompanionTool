@@ -384,6 +384,36 @@ export function getRefillEventsForDate(
   return results;
 }
 
+/**
+ * 一次建立多個日期的慢箋事件索引 Map，避免月曆網格每個儲存格重複掃描整份處方清單
+ */
+export function indexRefillEventsByDate(
+  dates: Iterable<string>,
+  prescriptions: Prescription[],
+  todayDate: string
+): Map<string, RefillDayEvent[]> {
+  const index = new Map<string, RefillDayEvent[]>();
+  const uniqueDates = new Set(dates);
+  for (const dateStr of uniqueDates) {
+    index.set(dateStr, getRefillEventsForDate(dateStr, prescriptions, todayDate));
+  }
+  return index;
+}
+
+/**
+ * 統一格式化步行距離文案（支援 full 中文與 compact 地圖標籤）
+ */
+export function formatDistanceLabel(
+  meters: number,
+  style: 'full' | 'compact' = 'full'
+): string {
+  if (meters >= 1000) {
+    const km = (meters / 1000).toFixed(1);
+    return style === 'compact' ? `${km}km` : `${km} 公里`;
+  }
+  return style === 'compact' ? `${meters}m` : `${meters} 公尺`;
+}
+
 export interface RefillCountdownAlert {
   prescription: Prescription;
   period: RefillPeriod;

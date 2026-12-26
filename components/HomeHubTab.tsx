@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -37,8 +37,8 @@ import PrescriptionRefillTriGrid from './PrescriptionRefillTriGrid';
 import {
   buildMonthCalendarGrid,
   buildWeekStripCells,
-  getRefillEventsForDate,
   getVisitTrafficLight,
+  indexRefillEventsByDate,
   pad2,
   parseYearMonth,
   REFILL_STATE_META,
@@ -216,29 +216,45 @@ export default function HomeHubTab({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [dayModalOpen]);
 
-  const visibleIds = new Set(visibleCarees.map((c) => c.careeId));
-  const careeMap = new Map(visibleCarees.map((c) => [c.careeId, c]));
+  const visibleIds = useMemo(
+    () => new Set(visibleCarees.map((c) => c.careeId)),
+    [visibleCarees]
+  );
+  const careeMap = useMemo(
+    () => new Map(visibleCarees.map((c) => [c.careeId, c])),
+    [visibleCarees]
+  );
+
+  const activeCareeVisits = useMemo(
+    () => visits.filter((v) => v.careeId === activeCaree.careeId),
+    [visits, activeCaree.careeId]
+  );
 
   const {
     primaryVisit,
     secondaryVisits,
     visibleSecondaryVisits,
     hiddenCount,
-  } = partitionHomeVisits(
-    visits.filter((v) => v.careeId === activeCaree.careeId),
-    effectiveToday,
-    2
+  } = useMemo(
+    () => partitionHomeVisits(activeCareeVisits, effectiveToday, 2),
+    [activeCareeVisits, effectiveToday]
   );
   const compactListVisits = showAllVisits
     ? secondaryVisits
     : visibleSecondaryVisits;
 
-  const familyVisits = visits.filter((v) => visibleIds.has(v.careeId));
-  const familyPrescriptions = prescriptions.filter((rx) =>
-    visibleIds.has(rx.careeId)
+  const familyVisits = useMemo(
+    () => visits.filter((v) => visibleIds.has(v.careeId)),
+    [visits, visibleIds]
   );
-  const activeCareePrescriptions = familyPrescriptions.filter(
-    (rx) => rx.careeId === activeCaree.careeId
+  const familyPrescriptions = useMemo(
+    () => prescriptions.filter((rx) => visibleIds.has(rx.careeId)),
+    [prescriptions, visibleIds]
+  );
+  const activeCareePrescriptions = useMemo(
+    () =>
+      familyPrescriptions.filter((rx) => rx.careeId === activeCaree.careeId),
+    [familyPrescriptions, activeCaree.careeId]
   );
 
   // Urgent confirmations requiring immediate action
@@ -273,46 +289,63 @@ export default function HomeHubTab({
     editorRevisionTodos.length +
     selfPendingConfirmCarees.length;
 
-  // Calendar grid & week strip indexing
-  const cells = buildMonthCalendarGrid(viewYear, viewMonth);
-  const weekCells = buildWeekStripCells(selectedDate || effectiveToday);
-  const weekAnchorYm = parseYearMonth(selectedDate || effectiveToday);
+  // Memoized calendar grid, week strip, and O(1) visit/refill lookup maps
+  const cells = useMemo(
+    () => buildMonthCalendarGrid(viewYear, viewMonth),
+    [viewYear, viewMonth]
+  );
+  const weekAnchor = selectedDate || effectiveToday;
+  const weekCells = useMemo(() => buildWeekStripCells(weekAnchor), [weekAnchor]);
+  const weekAnchorYm = useMemo(() => parseYearMonth(weekAnchor), [weekAnchor]);
   const monthPrefix = `${viewYear}-${pad2(viewMonth)}`;
 
-  const visitsByDate = new Map<string, VisitSchedule[]>();
-  for (const v of familyVisits) {
-    const arr = visitsByDate.get(v.scheduledDate) ?? [];
-    arr.push(v);
-    visitsByDate.set(v.scheduledDate, arr);
-  }
+  const visitsByDate = useMemo(() => {
+    const map = new Map<string, VisitSchedule[]>();
+    for (const v of familyVisits) {
+      const arr = map.get(v.scheduledDate) ?? [];
+      arr.push(v);
+      map.set(v.scheduledDate, arr);
+    }
+    return map;
+  }, [familyVisits]);
 
-  const selectedDayVisits = (visitsByDate.get(selectedDate) ?? []).sort((a, b) =>
-    a.timeSlot.localeCompare(b.timeSlot)
+  const refillsByDate = useMemo(() => {
+    const allDates: string[] = [selectedDate];
+    for (const c of cells) allDates.push(c.dateStr);
+    for (const c of weekCells) allDates.push(c.dateStr);
+    return indexRefillEventsByDate(allDates, familyPrescriptions, effectiveToday);
+  }, [cells, weekCells, selectedDate, familyPrescriptions, effectiveToday]);
+
+  const selectedDayVisits = useMemo(
+    () =>
+      [...(visitsByDate.get(selectedDate) ?? [])].sort((a, b) =>
+        a.timeSlot.localeCompare(b.timeSlot)
+      ),
+    [visitsByDate, selectedDate]
   );
-  const selectedDayRefills = getRefillEventsForDate(
-    selectedDate,
-    familyPrescriptions,
-    effectiveToday
+  const selectedDayRefills = useMemo(
+    () => refillsByDate.get(selectedDate) ?? [],
+    [refillsByDate, selectedDate]
   );
   const selectedTotalCount =
     selectedDayVisits.length + selectedDayRefills.length;
 
-  const monthEventDates = Array.from(
-    new Set(
-      cells
-        .filter((c) => c.inCurrentMonth)
-        .filter(
-          (c) =>
-            (visitsByDate.get(c.dateStr)?.length ?? 0) > 0 ||
-            getRefillEventsForDate(
-              c.dateStr,
-              familyPrescriptions,
-              effectiveToday
-            ).length > 0
+  const monthEventDates = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          cells
+            .filter((c) => c.inCurrentMonth)
+            .filter(
+              (c) =>
+                (visitsByDate.get(c.dateStr)?.length ?? 0) > 0 ||
+                (refillsByDate.get(c.dateStr)?.length ?? 0) > 0
+            )
+            .map((c) => c.dateStr)
         )
-        .map((c) => c.dateStr)
-    )
-  ).slice(0, 6);
+      ).slice(0, 6),
+    [cells, visitsByDate, refillsByDate]
+  );
 
   const handleShiftMonth = (delta: number) => {
     setMonthCursor(shiftYearMonth(viewYear, viewMonth, delta));
@@ -664,11 +697,7 @@ export default function HomeHubTab({
             >
               {weekCells.map((cell, idx) => {
                 const dayVisits = visitsByDate.get(cell.dateStr) ?? [];
-                const dayRefills = getRefillEventsForDate(
-                  cell.dateStr,
-                  familyPrescriptions,
-                  effectiveToday
-                );
+                const dayRefills = refillsByDate.get(cell.dateStr) ?? [];
                 const hasVisit = dayVisits.length > 0;
                 const availableRefills = dayRefills.filter(
                   (r) => r.state === 'available'
@@ -845,11 +874,7 @@ export default function HomeHubTab({
               >
                 {cells.map((cell) => {
                   const dayVisits = visitsByDate.get(cell.dateStr) ?? [];
-                  const dayRefills = getRefillEventsForDate(
-                    cell.dateStr,
-                    familyPrescriptions,
-                    effectiveToday
-                  );
+                  const dayRefills = refillsByDate.get(cell.dateStr) ?? [];
                   const refillStates = Array.from(
                     new Set(dayRefills.map((r) => r.state))
                   );

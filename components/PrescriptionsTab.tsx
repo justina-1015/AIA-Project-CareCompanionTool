@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import {
   CheckCircle2,
@@ -19,6 +19,7 @@ import {
   AccessibleAlert,
   AccessibleButton,
 } from './ui/AccessiblePrimitives';
+import { formatDistanceLabel } from '@/lib/calendar-utils';
 import { deriveAgeGroup, getTodayDateStr } from '@/lib/nhi-calculator';
 import type {
   Caree,
@@ -66,7 +67,10 @@ export default function PrescriptionsTab({
   onJumpToHome,
 }: PrescriptionsTabProps) {
   const effectiveToday = todayDate || getTodayDateStr();
-  const careeRx = prescriptions.filter((p) => p.careeId === activeCaree.careeId);
+  const careeRx = useMemo(
+    () => prescriptions.filter((p) => p.careeId === activeCaree.careeId),
+    [prescriptions, activeCaree.careeId]
+  );
   const effectiveSubTab: 'pharmacies' | 'vouchers' =
     subTab === 'vouchers' ? 'vouchers' : 'pharmacies';
 
@@ -116,10 +120,9 @@ export default function PrescriptionsTab({
     };
   }, [ageGroup, gender, knowledgeRevision, currentQueryKey]);
 
-  const rankedPharmacies = sortPharmaciesByAddress(
-    pharmacies,
-    careeAddress,
-    careeDistrict
+  const rankedPharmacies = useMemo(
+    () => sortPharmaciesByAddress(pharmacies, careeAddress, careeDistrict),
+    [pharmacies, careeAddress, careeDistrict]
   );
 
   const selectedPharmacyEntry =
@@ -131,13 +134,26 @@ export default function PrescriptionsTab({
     rankedPharmacies[0] ??
     null;
 
+  const claimedByPharmacyId = useMemo(() => {
+    const map = new Map<string, ClaimedAttribution>();
+    for (const coupon of claimedCoupons) {
+      if (!map.has(coupon.pharmacyId)) {
+        map.set(coupon.pharmacyId, coupon);
+      }
+    }
+    return map;
+  }, [claimedCoupons]);
+
   const findClaimedCoupon = (pharmacy: PharmacyPartner) =>
-    claimedCoupons.find((c) => c.pharmacyId === pharmacy.pharmacyId) ?? null;
+    claimedByPharmacyId.get(pharmacy.pharmacyId) ?? null;
 
   const isCouponClaimed = (pharmacy: PharmacyPartner) =>
-    Boolean(findClaimedCoupon(pharmacy));
+    claimedByPharmacyId.has(pharmacy.pharmacyId);
 
-  const unclaimedPharmacies = pharmacies.filter((p) => !isCouponClaimed(p));
+  const unclaimedPharmacies = useMemo(
+    () => pharmacies.filter((p) => !claimedByPharmacyId.has(p.pharmacyId)),
+    [pharmacies, claimedByPharmacyId]
+  );
 
   const handleClaimAllCoupons = async () => {
     if (claimingAll) return;
@@ -383,6 +399,7 @@ export default function PrescriptionsTab({
                 careeAddress={careeAddress}
                 careeDistrict={careeDistrict}
                 pharmacies={pharmacies}
+                rankedPharmacies={rankedPharmacies}
                 selectedPharmacyId={
                   selectedPharmacyEntry?.pharmacy.pharmacyId ?? null
                 }
@@ -430,11 +447,8 @@ export default function PrescriptionsTab({
                               {p.name}
                             </h2>
                             <p className="text-sm text-[#6B7280] tabular-nums break-words whitespace-normal">
-                              距住家約{' '}
-                              {meters >= 1000
-                                ? `${(meters / 1000).toFixed(1)} 公里`
-                                : `${meters} 公尺`}{' '}
-                              · 步行約 {walkMinutes} 分鐘
+                              距住家約 {formatDistanceLabel(meters)} · 步行約{' '}
+                              {walkMinutes} 分鐘
                             </p>
                             <p className="text-xs text-[#6B7280] tabular-nums break-words whitespace-normal">
                               {p.businessHours} · {p.phone}

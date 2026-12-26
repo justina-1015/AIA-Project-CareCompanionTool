@@ -4,10 +4,13 @@ import {
   buildAllergyInlineSummary,
   countUnreadFamilyNotifications,
   partitionHomeVisits,
+  removeVisitAndCleanReferences,
   sortHomePriorityVisits,
 } from './home-utils';
 import {
   buildWeekStripCells,
+  formatDistanceLabel,
+  indexRefillEventsByDate,
   pickFocalRefillPeriod,
 } from './calendar-utils';
 import type { FamilyNotification, RefillPeriod, VisitSchedule } from './types';
@@ -221,5 +224,85 @@ describe('Phase 2 Home hub priority & unread activity helpers', () => {
     // Once all 3 are completed, fallback to the latest completed period (#3)
     const allDone = refills.map((r) => ({ ...r, status: 'COMPLETED' as const }));
     assert.equal(pickFocalRefillPeriod(allDone, '2026-12-12')?.refillSequence, 3);
+  });
+
+  it('formats distances consistently in full and compact styles', () => {
+    assert.equal(formatDistanceLabel(170), '170 公尺');
+    assert.equal(formatDistanceLabel(170, 'compact'), '170m');
+    assert.equal(formatDistanceLabel(1450), '1.4 公里');
+    assert.equal(formatDistanceLabel(1450, 'compact'), '1.4km');
+  });
+
+  it('indexes refill events once per unique date and removes deleted visits cleanly', () => {
+    const idx = indexRefillEventsByDate(
+      ['2026-12-10', '2026-12-10', '2026-12-25'],
+      [
+        {
+          prescriptionId: 'rx-1',
+          careeId: 'caree-1',
+          title: '血壓慢箋',
+          hospitalOrClinic: '台大醫院',
+          issueDate: '2026-12-01',
+          daysSupplyPerRefill: 28,
+          totalRefills: 3,
+          isChronicContinuous: true,
+          selectedPharmacyId: 'ph-daan-01',
+          refills: [
+            {
+              refillSequence: 1,
+              windowStartDate: '2026-12-08',
+              windowEndDate: '2026-12-18',
+              status: 'PENDING',
+              fulfilledByUserId: null,
+              fulfilledByDisplayName: null,
+              fulfilledAt: null,
+              remindersCancelled: false,
+              version: 1,
+            },
+          ],
+        },
+      ],
+      '2026-12-10'
+    );
+    assert.equal(idx.size, 2);
+    assert.equal(idx.get('2026-12-10')?.length, 1);
+    assert.equal(idx.get('2026-12-25')?.length, 0);
+
+    const parent = makeVisit('v-parent', '2026-12-01', 'COMPLETED', true);
+    parent.postVisitSummary!.nextVisitDetection.linkedNextVisitId = 'v-child';
+    parent.postVisitSummary!.nextVisitDetection.resolvedStatus = 'SCHEDULED';
+    const child = makeVisit('v-child', '2026-12-15', 'SCHEDULED');
+    const cleaned = removeVisitAndCleanReferences({
+      visits: [parent, child],
+      notifications: [
+        {
+          id: 'n-child',
+          careeId: 'caree-1',
+          category: 'VISIT_REMINDER_24H',
+          title: 'child',
+          body: 'child',
+          createdAt: '2026-12-10T00:00:00Z',
+          read: false,
+          targetTab: 'clinic-care',
+          targetVisitId: 'v-child',
+        },
+      ],
+      visitId: 'v-child',
+      careeNickname: '林阿嬤',
+      actorName: '林雅婷',
+      createNotifId: () => 'n-deleted',
+      nowIso: '2026-12-10T08:00:00Z',
+    });
+    assert.equal(cleaned.visits.length, 1);
+    assert.equal(
+      cleaned.visits[0].postVisitSummary?.nextVisitDetection.linkedNextVisitId,
+      undefined
+    );
+    assert.equal(
+      cleaned.visits[0].postVisitSummary?.nextVisitDetection.resolvedStatus,
+      'UNRESOLVED'
+    );
+    assert.equal(cleaned.notifications.length, 1);
+    assert.equal(cleaned.notifications[0].id, 'n-deleted');
   });
 });
