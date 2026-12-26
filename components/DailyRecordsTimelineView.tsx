@@ -171,7 +171,11 @@ export default function DailyRecordsTimelineView({
           })),
         }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as {
+        summary?: PeriodSummaryResult;
+        error?: string;
+        message?: string;
+      };
       if (!res.ok || !data.summary) {
         setSummaryError(
           data.error ||

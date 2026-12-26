@@ -226,8 +226,9 @@ export default function AddPrescriptionModal({
     const truncatedByLimit = imageFiles.length - filesToProcess.length;
 
     setPreparingPhotos(true);
+    const processed: SelectedPhotoItem[] = [];
+    let committed = false;
     try {
-      const processed: SelectedPhotoItem[] = [];
       for (const file of filesToProcess) {
         const compressed = await compressImageForOcr(file);
         processed.push({
@@ -245,6 +246,7 @@ export default function AddPrescriptionModal({
         MAX_PRESCRIPTION_OCR_IMAGES
       );
       setSelectedPhotos(merged.next);
+      committed = true;
 
       if (truncatedByLimit > 0 || merged.truncatedCount > 0) {
         setOcrNotice({
@@ -256,6 +258,11 @@ export default function AddPrescriptionModal({
         err instanceof Error ? err.message : '照片處理失敗，請重新選擇。'
       );
     } finally {
+      if (!committed) {
+        for (const item of processed) {
+          URL.revokeObjectURL(item.previewUrl);
+        }
+      }
       setPreparingPhotos(false);
     }
   };
@@ -289,15 +296,24 @@ export default function AddPrescriptionModal({
           })),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        extracted?: {
+          title?: string;
+          hospitalOrClinic?: string;
+          issueDate?: string;
+          daysSupplyPerRefill?: number;
+          totalRefills?: number;
+        };
+      };
+      if (!res.ok || !data.extracted) {
         throw new Error(data.error || '單據辨識失敗');
       }
 
       const ex = data.extracted;
       const nextDate = ex.issueDate || issueDate;
       const nextDays = ex.daysSupplyPerRefill || 28;
-      const nextTotal = ([1, 2, 3].includes(ex.totalRefills)
+      const nextTotal = ([1, 2, 3].includes(ex.totalRefills ?? 0)
         ? ex.totalRefills
         : 3) as 1 | 2 | 3;
 

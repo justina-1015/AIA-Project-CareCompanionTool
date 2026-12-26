@@ -63,10 +63,17 @@ export default function FloatingPharmacyHelper({
   ]);
 
   useEffect(() => {
-    if (open) {
-      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [open, messages.length, loading]);
+    if (!open) return;
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onOpenChange(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, messages.length, loading, onOpenChange]);
 
   const submitQuestion = async (rawText: string) => {
     const trimmed = rawText.trim();

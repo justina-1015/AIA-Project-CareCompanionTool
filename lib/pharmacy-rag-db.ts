@@ -23,18 +23,24 @@ export const KNOWLEDGE_CATEGORY_LABELS: Record<PharmacyKnowledgeCategory, string
 
 const PROHIBITED_RX_AD_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   {
-    pattern: /(處方藥.{0,6}(特價|折扣|買一送一|優惠|促銷|下殺)|買一送一.{0,6}處方)/i,
+    pattern:
+      /(處方藥|處方簽藥|慢箋藥品|管制藥品).{0,16}(特價|折扣|買一送一|優惠|促銷|下殺|免處方|代購|團購)|(特價|折扣|買一送一|優惠|促銷|下殺|免處方|代購|團購).{0,16}(處方藥|處方簽藥|慢箋藥品|管制藥品)/i,
     reason: '依據《藥事法》規定，禁止針對處方藥品進行廣告、促銷或折扣宣傳。',
   },
   {
-    pattern: /(安眠藥|鎮定劑|抗生素|類固醇|降血壓藥|降血糖藥).{0,8}(特價|折扣|免處方|代購|團購|促銷)/i,
+    pattern:
+      /(安眠藥|鎮定劑|抗生素|類固醇|降血壓藥|降血糖藥|降血脂藥|胰島素|抗凝血藥).{0,16}(特價|折扣|免處方|代購|團購|促銷|優惠|買一送一)|(特價|折扣|免處方|代購|團購|促銷|優惠|買一送一).{0,16}(安眠藥|鎮定劑|抗生素|類固醇|降血壓藥|降血糖藥|降血脂藥|胰島素|抗凝血藥)/i,
     reason: '涉及處方藥品推廣或促銷詞彙，本知識庫僅接受藥局服務與合法非處方照護用品上架。',
   },
   {
-    pattern: /(保證根治|百分百治癒|停藥也沒關係|替代醫師處方)/i,
+    pattern: /(保證根治|百分百治癒|停藥也沒關係|替代醫師處方|自行停藥)/i,
     reason: '內容包含誇大醫療療效或替代醫囑之字詞，不符合非醫療諮詢類知識庫合規規範。',
   },
 ];
+
+function normalizeForComplianceCheck(raw: string): string {
+  return raw.normalize('NFKC').replace(/[\s\p{P}\p{S}_]+/gu, '');
+}
 
 function createInitialKnowledgeDocs(): PharmacyKnowledgeDoc[] {
   const baseDate = '2026-11-20T09:00:00+08:00';
@@ -162,6 +168,38 @@ function createInitialKnowledgeDocs(): PharmacyKnowledgeDoc[] {
     { docId: 'KB-EXP-028', pharmacyId: 'ph-nangang-01', pharmacyName: '南港春陽社區藥局（南港軟體店）', district: '台北市南港區', category: 'NON_RX_PRODUCTS', title: '南港春陽｜急救包與蒸氣眼罩', content: '家庭常備急救箱與溫熱眼罩（非處方），憑券折價 80 元。', priceOrOfferNote: '急救包折價 80 元', keywords: ['急救包', '蒸氣眼罩', '南港春陽'], updatedAt: baseDate, updatedBy: '南港春陽藥局團隊', isNewlyUploaded: false, complianceApproved: true },
     { docId: 'KB-EXP-029', pharmacyId: 'ph-wenshan-01', pharmacyName: '景美家安健保藥局（文山景中店）', district: '台北市文山區', category: 'FACILITIES', title: '景美家安健保藥局｜營業時間與設施', content: '週一至週日 08:30–21:00，電話 02-2932-5584，近景美站，設無障礙與親子空間。', priceOrOfferNote: '每日 08:30–21:00｜無障礙', keywords: ['景美家安', '文山區', '無障礙', '親子', '營業時間'], updatedAt: baseDate, updatedBy: '景美家安藥局團隊', isNewlyUploaded: false, complianceApproved: true },
     { docId: 'KB-EXP-030', pharmacyId: 'ph-wenshan-01', pharmacyName: '景美家安健保藥局（文山景中店）', district: '台北市文山區', category: 'NON_RX_PRODUCTS', title: '景美家安｜防滑床邊墊與小夜燈', content: '臥室防絆防滑墊與感應起夜燈（非處方），憑券折價 90 元。', priceOrOfferNote: '防滑墊折價 90 元', keywords: ['防滑墊', '小夜燈', '景美家安'], updatedAt: baseDate, updatedBy: '景美家安藥局團隊', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-001', pharmacyId: 'platform-guide', pharmacyName: '好家在平台服務中心', district: '台北市全區', category: 'CHRONIC_RX_RULES', title: '健保慢箋「提前 10 天」領藥區間怎麼計算？', content: '慢性病連續處方箋第 2 次與第 3 次領藥，可在上次給藥天數屆滿前 10 天內前往任一健保特約社區藥局調劑。例如 28 天期程於第 18 天至第 28 天（緩衝期至第 38 天）皆可領藥；好家在首頁「當期慢箋領藥」會自動幫您算出區間並提醒。', priceOrOfferNote: '可提前 10 天領藥，避免臨時斷藥', keywords: ['慢箋', '提前10天', '提前領藥', '領藥區間', '處方箋', '計算', '第2次', '第3次'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '系統知識庫維護', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-002', pharmacyId: 'ph-daan-03', pharmacyName: '敦南樂齡健康藥局（大安科技店）', district: '台北市大安區', category: 'CHRONIC_RX_RULES', title: '家人代領慢箋需要帶哪些證件？', content: '家屬代領慢性病連續處方箋時，請攜帶「就醫本人健保卡」、「有效慢箋紙本處方箋」，建議同時攜帶代領家屬身分證或健保卡以備藥局核對領藥紀錄（02-2736-3318）。', priceOrOfferNote: '攜帶本人健保卡與紙本慢箋（02-2736-3318）', keywords: ['代領', '家人代領', '慢箋', '證件', '健保卡', '身分證', '要帶什麼', '敦南'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '敦南藥局團隊', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-003', pharmacyId: 'ph-zz-01', pharmacyName: '南門仁和健保藥局（中正紀念堂店）', district: '台北市中正區', category: 'CHRONIC_RX_RULES', title: '出國或遠行需要一次領取慢箋怎麼辦？', content: '預計出國超過一個月、返回離島或遠行，依健保規定可持機票證明、船票或訂位憑證，至藥局填寫切結書一次領取該張慢箋總量（最多 90 天內合理量）。建議提前一週致電南門仁和（02-2392-5520）確認庫存。', priceOrOfferNote: '憑機票等證明可依規定辦理一次領取（02-2392-5520）', keywords: ['出國', '遠行', '一次領', '機票', '切結書', '慢箋', '提前', '南門仁和'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '南門仁和藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-004', pharmacyId: 'ph-daan-04', pharmacyName: '忠孝長青社區藥局（東區敦化店）', district: '台北市大安區', category: 'CHRONIC_RX_RULES', title: '慢性病處方箋遺失或毀損怎麼補發？', content: '紙本慢箋遺失、破損或逾期無法憑照片調劑，須回到原開立醫院或診所掛號，由原看診醫師重新開立處方（忠孝長青諮詢：02-2771-9045）。', priceOrOfferNote: '遺失須回原院所重新開立處方（02-2771-9045）', keywords: ['遺失', '不見', '破損', '毀損', '逾期', '補發', '慢箋', '重開'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '忠孝長青藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-005', pharmacyId: 'ph-zs-01', pharmacyName: '松江好鄰居藥局（中山南京店）', district: '台北市中山區', category: 'CHRONIC_RX_RULES', title: '忘記帶健保卡可以先去藥局領藥嗎？', content: '健保特約藥局辦理慢箋調劑須讀卡確認身分，忘記帶健保卡無法當場完成健保申報，部分門市可協助預約留貨待補帶健保卡後領取（松江好鄰居：02-2541-7290）。', priceOrOfferNote: '須帶健保卡讀卡領藥，可先來電留貨（02-2541-7290）', keywords: ['健保卡', '忘記帶', '沒帶', '讀卡', '慢箋', '領藥', '松江'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '松江好鄰居藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-006', pharmacyId: 'ph-beitou-01', pharmacyName: '石牌仁心健保藥局（北投榮總店）', district: '台北市北投區', category: 'CHRONIC_RX_RULES', title: '大醫院開的慢箋可以跨院到社區藥局領藥嗎？', content: '可以！只要處方箋註明「慢性病連續處方箋」且無特殊限院領取標註，第 2 次與第 3 次皆可持健保卡與紙本處方箋至任一健保特約社區藥局調劑（石牌仁心：02-2820-6933）。', priceOrOfferNote: '第 2、3 次可跨院至社區藥局調劑（02-2820-6933）', keywords: ['跨院', '社區藥局', '醫院', '慢箋', '第2次', '第3次', '領藥', '石牌仁心'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '石牌仁心藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-007', pharmacyId: 'ph-songshan-02', pharmacyName: '八德康平健保藥局（松山饒河店）', district: '台北市松山區', category: 'CHRONIC_RX_RULES', title: '先來電預約慢箋可以省下等待時間嗎？', content: '建議提前 1 至 2 天致電八德康平（02-2763-4188）確認常備用量並預約取件時段，到店出示健保卡與紙本慢箋即可快速領取。', priceOrOfferNote: '提前 1–2 天電話預約，到店免久候（02-2763-4188）', keywords: ['預約', '先打電話', '等很久', '缺貨', '白跑', '慢箋', '八德康平'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '八德康平藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-008', pharmacyId: 'ph-datong-01', pharmacyName: '雙連日安健保藥局（大同民生店）', district: '台北市大同區', category: 'CHRONIC_RX_RULES', title: '如果錯過慢箋領藥截止日怎麼辦？', content: '若超過最後可調劑日期，藥局電腦系統無法受理健保過卡，建議直接聯繫原開立院所重新預約回診評估（雙連日安：02-2557-3312）。', priceOrOfferNote: '超過期限須回原院所重新評估開立（02-2557-3312）', keywords: ['錯過', '過期', '截止日', '逾期', '慢箋', '來不及', '雙連日安'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '雙連日安藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-009', pharmacyId: 'platform-guide', pharmacyName: '好家在平台服務中心', district: '台北市全區', category: 'PROMO_AND_GUIDE', title: '「一鍵領取全部優惠券」功能怎麼使用？', content: '前往底部「藥局與優惠 → 鄰近健保藥局」，點擊「一鍵領取全部」按鈕，系統會自動略過已領門市，將其餘合作藥局優惠券一次存入「已存優惠券」。', priceOrOfferNote: '自動略過已領門市，全部收進「已存優惠券」', keywords: ['一鍵領取', '全部優惠券', '領取', '優惠券', '怎麼用', '操作', '教學'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '系統知識庫維護', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-010', pharmacyId: 'platform-guide', pharmacyName: '好家在平台服務中心', district: '台北市全區', category: 'PROMO_AND_GUIDE', title: '每間藥局優惠券限領幾張？有效期多久？', content: '每位家庭成員帳號於每間合作藥局限領 1 張專屬優惠券，效期 14 天、限本店核銷，可用券自動排在「已存優惠券」最上方。', priceOrOfferNote: '每店限領 1 張，效期 14 天、限本店核銷', keywords: ['限領', '幾張', '效期', '過期', '幾天', '跨店', '重複核銷', '優惠券'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '系統知識庫維護', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-011', pharmacyId: 'platform-guide', pharmacyName: '好家在平台服務中心', district: '台北市全區', category: 'PROMO_AND_GUIDE', title: '藥局看得到家人的病史、過敏或處方藥嗎？', content: '看不到！好家在採用「零病史隱私防火牆」與雙資料庫實體隔離設計，查詢藥局僅傳送行政區、年齡層與性別，嚴格阻擋病史、過敏與處方藥名。', priceOrOfferNote: '雙庫實體隔離，藥局端完全看不到病史與藥名', keywords: ['隱私', '病史', '過敏', '看得到', '個資', '防火牆', '安全', '藥局'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '系統知識庫維護', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-012', pharmacyId: 'platform-guide', pharmacyName: '好家在平台服務中心', district: '台北市全區', category: 'PROMO_AND_GUIDE', title: '怎麼開啟高齡大字模式或深色模式？', content: '家庭端頂部固定列可直接點擊「大字」按鈕切換高齡大字模式，點擊月亮／太陽圖示切換深色／明亮模式，系統會自動記住偏好。', priceOrOfferNote: '頂部一鍵切換「大字」與「深色／明亮」模式', keywords: ['大字', '高齡', '深色', '夜間', '明亮', '主題', '字體太小', '設定'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '系統知識庫維護', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-013', pharmacyId: 'platform-guide', pharmacyName: '好家在平台服務中心', district: '台北市全區', category: 'PROMO_AND_GUIDE', title: '家人兩台手機同時操作會不會重複領藥？', content: '系統內建版本檢查樂觀鎖防護！若兩位家人同時標記同一張慢箋已領藥，先完成者版本加 1，另一位將被阻擋並提示已由誰領取。', priceOrOfferNote: '樂觀鎖防重複領藥，同步更新家人動態', keywords: ['重複領藥', '同時', '兩支手機', '同步', '衝突', '樂觀鎖', '版本'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '系統知識庫維護', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-014', pharmacyId: 'platform-guide', pharmacyName: '好家在平台服務中心', district: '台北市全區', category: 'PROMO_AND_GUIDE', title: '建錯或重複的看診紀錄要怎麼刪除？', content: '可從首頁焦點看診卡、歷史紀錄清單、月曆日期彈窗或看診內頁「⋯」選單點選「取消此診」或「刪除看診紀錄」，具紅色確認視窗防誤刪。', priceOrOfferNote: '多處皆可刪除並具二次確認防誤刪', keywords: ['刪除', '看診', '取消此診', '建錯', '行事曆', '不同步', '教學'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '系統知識庫維護', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-015', pharmacyId: 'platform-guide', pharmacyName: '好家在平台服務中心', district: '台北市全區', category: 'PROMO_AND_GUIDE', title: '系統上的合作藥局與優惠是真的嗎？', content: '目前專案展示環境內建的 17 家合作藥局名稱、電話、營業時間、門市圖片、優惠券與知識庫條目皆為虛構示範資料，僅供產品流程展示。', priceOrOfferNote: '目前為虛構示範資料，僅供功能驗證展示', keywords: ['真的', '假的', '虛構', '示範', '測試', '合作藥局', '優惠'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '系統知識庫維護', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-016', pharmacyId: 'ph-wanhua-01', pharmacyName: '龍山護康社區藥局（萬華廣州店）', district: '台北市萬華區', category: 'FACILITIES', title: '龍山護康社區藥局｜台語友善與大字體說明牌', content: '提供全程台語溝通衛教與放大字體標籤輔助，門口為平緩無階梯出入口（週一至週日 08:00–21:00，02-2308-4461）。', priceOrOfferNote: '台語友善溝通＋平緩入口（02-2308-4461）', keywords: ['台語', '講台語', '閩南語', '長輩', '大字體', '無階梯', '萬華', '龍山護康'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '龍山護康藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-017', pharmacyId: 'ph-daan-03', pharmacyName: '敦南樂齡健康藥局（大安科技店）', district: '台北市大安區', category: 'FACILITIES', title: '敦南樂齡健康藥局｜輪椅斜坡與低矮諮詢櫃檯', content: '設有標準防滑輪椅斜坡與自動門，室內提供寬敞輪椅迴轉空間及有扶手候藥椅，並備有老花眼鏡（02-2736-3318）。', priceOrOfferNote: '電動門斜坡＋扶手座椅＋備老花眼鏡（02-2736-3318）', keywords: ['輪椅', '斜坡', '無障礙', '扶手', '老花眼鏡', '座椅', '敦南'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '敦南樂齡藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-018', pharmacyId: 'ph-nangang-01', pharmacyName: '南港春陽社區藥局（南港軟體店）', district: '台北市南港區', category: 'FACILITIES', title: '南港春陽社區藥局｜親子推車與尿布台設施', content: '設有親子友善寬敞走道、簡易哺乳與尿布整理角及獨立衛教諮詢區，方便家長推嬰兒車前來（02-2655-8129）。', priceOrOfferNote: '寬走道推車＋尿布整理角（02-2655-8129）', keywords: ['親子', '尿布台', '推車', '嬰兒車', '哺乳', '小孩', '南港', '南港春陽'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '南港春陽藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-019', pharmacyId: 'ph-shilin-01', pharmacyName: '天母和風社區藥局（士林忠誠店）', district: '台北市士林區', category: 'FACILITIES', title: '天母和風社區藥局｜獨立衛教諮詢與隱私隔間', content: '備有安靜座位區與簡易隔間，提供非處方照護用品選擇與量測技巧一對一說明（02-2834-5210）。', priceOrOfferNote: '一對一衛教座位區（02-2834-5210）', keywords: ['諮詢', '隱私', '隔間', '座位', '量血壓', '天母', '士林', '天母和風'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '天母和風藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-020', pharmacyId: 'ph-datong-01', pharmacyName: '雙連日安健保藥局（大同民生店）', district: '台北市大同區', category: 'FACILITIES', title: '雙連日安健保藥局｜捷運鄰近與騎樓無障礙動線', content: '距離雙連捷運站步行約 5 分鐘，平坦騎樓雨天可遮蔽進出並附設協助開門門鈴（02-2557-3312）。', priceOrOfferNote: '捷運步行約 5 分鐘＋雨天騎樓平坦入口（02-2557-3312）', keywords: ['捷運', '雙連', '雨天', '騎樓', '門鈴', '無障礙', '大同', '雙連日安'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '雙連日安藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-021', pharmacyId: 'ph-neihu-01', pharmacyName: '瑞光樂活社區藥局（內湖港墘店）', district: '台北市內湖區', category: 'FACILITIES', title: '瑞光樂活社區藥局｜下班快速取件與臨停提醒', content: '週一至週日營業至 21:30，晚間尖峰提供電話預約快速核對窗口（02-2658-3092）。', priceOrOfferNote: '晚間營業至 21:30＋預約快速窗口（02-2658-3092）', keywords: ['內湖', '港墘', '下班', '臨停', '快速取件', '預約', '瑞光樂活'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '瑞光樂活藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-022', pharmacyId: 'ph-nangang-01', pharmacyName: '南港春陽社區藥局（南港軟體店）', district: '台北市南港區', category: 'NON_RX_PRODUCTS', title: '【外傷照護與家庭急救】防水透氣 OK 繃與無菌生理食鹽水組', content: '常備防水 OK 繃、透氣紙膠、無菌棉棒與單支生理食鹽水，提供輕量急救 18 件組選購與效期檢查（02-2655-8129）。', priceOrOfferNote: '憑券急救箱折價 80 元（非處方）', keywords: ['外傷', '急救包', '急救箱', 'OK繃', '紗布', '生理食鹽水', '傷口', '割傷'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '南港春陽藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-023', pharmacyId: 'ph-neihu-01', pharmacyName: '瑞光樂活社區藥局（內湖港墘店）', district: '台北市內湖區', category: 'NON_RX_PRODUCTS', title: '【復健護具與行動輔助】透氣護腕、支撐護膝與尺寸挑選提醒', content: '建議於白天水腫較輕時現場量測關節圍度並留意透氣度，提供多尺寸試套參考（02-2658-3092，非處方）。', priceOrOfferNote: '憑券護腕／護膝各折價 100 元', keywords: ['護膝', '護腕', '護腰', '復健', '護具', '尺寸', '試套', '行動輔助'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '瑞光樂活藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-024', pharmacyId: 'ph-songshan-01', pharmacyName: '民生幸福社區藥局（松山民生店）', district: '台北市松山區', category: 'NON_RX_PRODUCTS', title: '【日常營養保健與補充品】維他命 D、鈣質與益生菌日常保存', content: '建議置於陰涼乾燥處並避開浴室與廚房熱源，提供咀嚼型鈣質與益生菌諮詢（非處方，02-2715-6620）。', priceOrOfferNote: '保健補充品保存諮詢＋會員常備推薦', keywords: ['營養', '保健', '維他命', '鈣片', '益生菌', '補充品', '保存', '民生幸福'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '民生幸福藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-025', pharmacyId: 'ph-datong-01', pharmacyName: '雙連日安健保藥局（大同民生店）', district: '台北市大同區', category: 'NON_RX_PRODUCTS', title: '【口腔清潔與個人衛生】長輩護口飲水杯與假牙清潔照護', content: '提供防溢漏雙耳護口飲水杯、軟毛護齦牙刷、假牙清潔錠與低酒精乾洗手（02-2557-3312）。', priceOrOfferNote: '憑券護口飲水杯折價 70 元', keywords: ['口腔', '假牙', '飲水杯', '刷牙', '個人衛生', '紙尿褲', '乾洗手', '嗆咳'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '雙連日安藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-026', pharmacyId: 'ph-shilin-01', pharmacyName: '天母和風社區藥局（士林忠誠店）', district: '台北市士林區', category: 'NON_RX_PRODUCTS', title: '【肌膚修護與舒緩護理】換季低敏無香乳霜與防乾癢日常保養', content: '沐浴後 3 分鐘內塗抹低敏無香保濕乳霜鎖水，另有涼感與溫熱舒緩貼布可供選購（02-2834-5210，非處方）。', priceOrOfferNote: '憑券低敏修護乳霜折價 70 元', keywords: ['乳霜', '保濕', '乾癢', '肌膚', '皮膚', '修護', '低敏', '舒緩貼布'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '天母和風藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-027', pharmacyId: 'ph-neihu-02', pharmacyName: '東湖安心健保藥局（內湖康寧店）', district: '台北市內湖區', category: 'NON_RX_PRODUCTS', title: '【婦幼親子日常照護】兒童耳溫槍衛生套與溫和防蚊貼', content: '提供一次性耳溫槍保護套、嬰幼兒濕紙巾、植萃防蚊貼與物理退熱貼（02-2631-7750）。', priceOrOfferNote: '婦幼親子常備用品齊全（02-2631-7750）', keywords: ['婦幼', '親子', '兒童', '耳溫槍', '防蚊貼', '退熱貼', '寶寶', '東湖安心'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '東湖安心藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-028', pharmacyId: 'ph-songshan-02', pharmacyName: '八德康平健保藥局（松山饒河店）', district: '台北市松山區', category: 'NON_RX_PRODUCTS', title: '【居家健康量測用品】上臂式血壓計正確測量 3 步驟', content: '靜坐 5 分鐘、壓脈帶與心臟同高、連續量兩次取平均並於好家在留存紀錄（02-2763-4188）。', priceOrOfferNote: '憑券血氧計折價 150 元（可現場教學）', keywords: ['血壓計', '血氧機', '量測', '血壓怎麼量', '上臂式', '額溫槍', '居家健康'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '八德康平藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-029', pharmacyId: 'ph-wenshan-01', pharmacyName: '景美家安健保藥局（文山景中店）', district: '台北市文山區', category: 'NON_RX_PRODUCTS', title: '【其他非處方日常照護用品】感應起夜小夜燈與臥室防絆地墊', content: '柔光人體感應小夜燈與低厚度斜邊防絆床邊墊，改善夜間視線並減少滑倒風險（02-2932-5584）。', priceOrOfferNote: '憑券防滑床邊墊折價 90 元', keywords: ['其他', '小夜燈', '防跌', '防絆', '床邊墊', '夜間', '如廁', '景美家安'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '景美家安藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-030', pharmacyId: 'ph-xinyi-01', pharmacyName: '松德安心藥局（信義松德店）', district: '台北市信義區', category: 'BUSINESS_HOURS', title: '週日有開的台北市合作社區藥局有哪些？', content: '週日照常營業門市含仁愛康健、敦南樂齡、松德安心、松江好鄰居、民生幸福、瑞光樂活、東湖安心、天母和風、龍山護康、景美家安（松德：02-2727-6180）。', priceOrOfferNote: '共 10 間合作藥局週日照常營業', keywords: ['週日', '星期日', '禮拜天', '假日', '有開', '營業', '週末', '哪家有開'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '松德安心藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-031', pharmacyId: 'ph-daan-02', pharmacyName: '仁愛康健社區藥局（大安信義店）', district: '台北市大安區', category: 'BUSINESS_HOURS', title: '晚上 21:30 後還有營業的合作藥局', content: '營業至 22:00 的門市：仁愛康健（02-2705-8821）、忠孝長青（02-2771-9045）、松江好鄰居（02-2541-7290）、八德康平（02-2763-4188）。', priceOrOfferNote: '4 間門市營業至 22:00', keywords: ['晚上', '最晚', '22:00', '九點半', '加班', '下班', '營業到幾點'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '仁愛康健藥師', isNewlyUploaded: false, complianceApproved: true },
+    { docId: 'KB-RAG-032', pharmacyId: 'ph-zz-01', pharmacyName: '南門仁和健保藥局（中正紀念堂店）', district: '台北市中正區', category: 'BUSINESS_HOURS', title: '早上 08:00 就開門的早班合作藥局', content: '早上 08:00 營業之早班門市：南門仁和（02-2392-5520）、石牌仁心（02-2820-6933）、龍山護康（02-2308-4461）。', priceOrOfferNote: '3 間早班門市 08:00 開門服務', keywords: ['早上', '早班', '08:00', '八點', '最早', '開門', '營業'], updatedAt: '2026-12-26T15:56:00.000Z', updatedBy: '南門仁和藥師', isNewlyUploaded: false, complianceApproved: true },
   ];
 }
 
@@ -170,16 +208,16 @@ interface RagKbState {
 }
 
 const globalForRag = globalThis as unknown as {
-  __careCompanionRagKbV14?: RagKbState;
+  __careCompanionRagKbV15?: RagKbState;
 };
 
 function getRagState(): RagKbState {
-  if (!globalForRag.__careCompanionRagKbV14) {
-    globalForRag.__careCompanionRagKbV14 = {
+  if (!globalForRag.__careCompanionRagKbV15) {
+    globalForRag.__careCompanionRagKbV15 = {
       docs: createInitialKnowledgeDocs(),
     };
   }
-  return globalForRag.__careCompanionRagKbV14;
+  return globalForRag.__careCompanionRagKbV15;
 }
 
 export function listKnowledgeDocs(filters?: {
@@ -235,7 +273,9 @@ export function addKnowledgeDoc(input: {
     };
   }
 
-  const combinedText = `${title} ${content} ${priceOrOfferNote ?? ''}`;
+  const combinedText = normalizeForComplianceCheck(
+    `${title}${content}${priceOrOfferNote ?? ''}`
+  );
   for (const rule of PROHIBITED_RX_AD_PATTERNS) {
     if (rule.pattern.test(combinedText)) {
       return { ok: false, error: `合規審查攔截：${rule.reason}` };

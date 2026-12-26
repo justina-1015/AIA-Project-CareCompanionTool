@@ -440,7 +440,12 @@ export default function DailyRecordHelperPanel({
             contextHint: `被照護者：${activeCaree.nickname}，高齡長輩與家庭日常身體感受口述紀錄（支援國語、台語與國台語夾雜，請轉寫為台灣繁體中文）`,
           }),
         });
-        const data = await res.json().catch(() => ({}));
+        const data = (await res.json().catch(() => ({}))) as {
+          apiKeyMissing?: boolean;
+          tooShort?: boolean;
+          error?: string;
+          transcript?: string;
+        };
         if (!mountedRef.current) return;
 
         if (data.apiKeyMissing) {
@@ -529,6 +534,10 @@ export default function DailyRecordHelperPanel({
         }
       }
 
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
 
       const supportedType = pickSupportedRecorderMimeType((t) =>

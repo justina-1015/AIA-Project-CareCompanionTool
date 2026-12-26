@@ -160,14 +160,14 @@ export default function PrescriptionRefillTriGrid({
             ? [focalRefill]
             : rx.refills;
 
-        // 單期精簡模式或高齡模式皆使用單欄呈現，避免首頁出現三張厚重卡片或 360px 破版
+        // 單期精簡模式或高齡模式使用單欄；多期展開於 360px 窄螢幕改單欄避免擠壓
         const gridColsClass =
           elderMode || visibleRefills.length === 1
             ? 'grid-cols-1'
             : visibleRefills.length === 3
-              ? 'grid-cols-3'
+              ? 'grid-cols-1 sm:grid-cols-3'
               : visibleRefills.length === 2
-                ? 'grid-cols-2'
+                ? 'grid-cols-1 sm:grid-cols-2'
                 : 'grid-cols-1';
 
         return (

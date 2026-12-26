@@ -18,22 +18,28 @@ export function sortHomePriorityVisits(
     return 2;
   };
 
+  const timeSlotOrder: Record<VisitSchedule['timeSlot'], number> = {
+    MORNING: 0,
+    AFTERNOON: 1,
+    EVENING: 2,
+  };
+
   return [...visits].sort((a, b) => {
     const bucketA = rankBucket(a);
     const bucketB = rankBucket(b);
     if (bucketA !== bucketB) return bucketA - bucketB;
 
     if (bucketA === 0) {
-      // Upcoming unfinished visits: nearest date first
+      // Upcoming unfinished visits: nearest date first, then morning -> afternoon -> evening
       const dateCmp = a.scheduledDate.localeCompare(b.scheduledDate);
       if (dateCmp !== 0) return dateCmp;
-      return a.timeSlot.localeCompare(b.timeSlot);
+      return (timeSlotOrder[a.timeSlot] ?? 9) - (timeSlotOrder[b.timeSlot] ?? 9);
     }
 
-    // Past unfinished or completed visits: most recent date first
+    // Past unfinished or completed visits: most recent date first, then morning -> afternoon -> evening
     const dateCmp = b.scheduledDate.localeCompare(a.scheduledDate);
     if (dateCmp !== 0) return dateCmp;
-    return a.timeSlot.localeCompare(b.timeSlot);
+    return (timeSlotOrder[a.timeSlot] ?? 9) - (timeSlotOrder[b.timeSlot] ?? 9);
   });
 }
 

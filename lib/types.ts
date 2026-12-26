@@ -294,10 +294,36 @@ export type PharmacyServiceCode =
   | 'FAMILY_CHILD_FRIENDLY'
   | 'ELDER_CARE_SUPPLIES';
 
+export type NonRxProductCategory =
+  | 'ELDER_CARE'
+  | 'FAMILY_CHILD'
+  | 'HOME_HEALTH'
+  | 'WOUND_AND_FIRST_AID'
+  | 'REHAB_AND_MOBILITY'
+  | 'NUTRITION_AND_SUPPLEMENTS'
+  | 'ORAL_AND_PERSONAL_CARE'
+  | 'SKIN_AND_RELIEF'
+  | 'OTHER';
+
+export const NON_RX_PRODUCT_CATEGORY_OPTIONS: ReadonlyArray<{
+  value: NonRxProductCategory;
+  label: string;
+}> = [
+  { value: 'ELDER_CARE', label: '長者居家照護與輔具' },
+  { value: 'FAMILY_CHILD', label: '婦幼親子日常照護' },
+  { value: 'HOME_HEALTH', label: '居家健康量測用品' },
+  { value: 'WOUND_AND_FIRST_AID', label: '外傷照護與家庭急救' },
+  { value: 'REHAB_AND_MOBILITY', label: '復健護具與行動輔助' },
+  { value: 'NUTRITION_AND_SUPPLEMENTS', label: '日常營養保健與補充品' },
+  { value: 'ORAL_AND_PERSONAL_CARE', label: '口腔清潔與個人衛生' },
+  { value: 'SKIN_AND_RELIEF', label: '肌膚修護與舒緩護理' },
+  { value: 'OTHER', label: '其他非處方日常照護用品' },
+];
+
 export interface NonRxProduct {
   productId: string;
   title: string;
-  category: 'ELDER_CARE' | 'FAMILY_CHILD' | 'HOME_HEALTH';
+  category: NonRxProductCategory;
   priceNote: string;
   isPrescriptionDrug: false;
 }

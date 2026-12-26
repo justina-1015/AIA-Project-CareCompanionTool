@@ -88,7 +88,7 @@ interface VisitsTabProps {
   onCancelVisit: (visitId: string) => void;
   onDeleteVisit?: (visitId: string) => void;
   onPreVisitReady: (visit: VisitSchedule) => void;
-  onPublishSummary: (visitId: string) => void;
+  onPublishSummary: (visitId: string, summaryOverride?: PostVisitSummary) => void;
   onOpenSelfReportedEditor?: (careeId: string) => void;
   onQueueOffline: (item: {
     type: 'PRE_VISIT_CONFIRM' | 'POST_VISIT_AUDIO';
@@ -140,14 +140,30 @@ export default function VisitsTab({
   const [allergyExpanded, setAllergyExpanded] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMoreMenuOpen(false);
     };
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (
+        moreMenuRef.current &&
+        e.target instanceof Node &&
+        !moreMenuRef.current.contains(e.target)
+      ) {
+        setMoreMenuOpen(false);
+      }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('touchstart', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('touchstart', onPointerDown);
+    };
   }, [moreMenuOpen]);
 
   // Pre-visit optional states
@@ -225,47 +241,61 @@ export default function VisitsTab({
     const medNotes = parseLines(editMedNotesText);
     const nowIso = new Date().toISOString();
 
-    onUpdateVisit(visitId, (v) => {
-      if (!v.postVisitSummary) return v;
-      return {
-        ...v,
-        postVisitSummary: {
-          ...v.postVisitSummary,
-          visitHighlights:
-            highlights.length > 0
-              ? highlights
-              : v.postVisitSummary.visitHighlights,
-          doctorInstructions:
-            instructions.length > 0
-              ? instructions
-              : v.postVisitSummary.doctorInstructions,
-          medicationAndFollowUpNotes:
-            medNotes.length > 0
-              ? medNotes
-              : v.postVisitSummary.medicationAndFollowUpNotes,
-          lastEditedByName: currentUser.displayName,
-          lastEditedAt: nowIso,
-        },
-      };
-    });
+    const targetVisit = visits.find((v) => v.visitId === visitId);
+    if (!targetVisit?.postVisitSummary) return;
+    const updatedSummary: PostVisitSummary = {
+      ...targetVisit.postVisitSummary,
+      visitHighlights:
+        highlights.length > 0
+          ? highlights
+          : targetVisit.postVisitSummary.visitHighlights,
+      doctorInstructions:
+        instructions.length > 0
+          ? instructions
+          : targetVisit.postVisitSummary.doctorInstructions,
+      medicationAndFollowUpNotes:
+        medNotes.length > 0
+          ? medNotes
+          : targetVisit.postVisitSummary.medicationAndFollowUpNotes,
+      lastEditedByName: currentUser.displayName,
+      lastEditedAt: nowIso,
+    };
 
     setIsEditingSummary(false);
     if (republish) {
-      onPublishSummary(visitId);
+      // Pass updatedSummary directly so publish never reads stale closure state
+      onPublishSummary(visitId, updatedSummary);
       setPostVisitNotice(
         `已由「${currentUser.displayName}」更新看診重點並分享至「家人動態」！`
       );
     } else {
+      onUpdateVisit(visitId, (v) =>
+        v.postVisitSummary ? { ...v, postVisitSummary: updatedSummary } : v
+      );
       setPostVisitNotice(`已儲存「${currentUser.displayName}」的修改內容。`);
     }
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.type && !file.type.toLowerCase().startsWith('image/')) {
+      setPostVisitError('請選擇有效的圖片檔案（JPG / PNG / WebP）。');
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      setPostVisitError('單據照片超過上限（6 MB），請縮小或改拍較輕量的照片後再試。');
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => {
+      setPostVisitError('讀取照片失敗，請重新選擇或改以文字紀錄。');
+    };
     reader.onloadend = () => {
+      if (reader.error) return;
       const res = typeof reader.result === 'string' ? reader.result : '';
+      if (!res) return;
       const base64 = res.includes(',') ? res.split(',')[1] : res;
       setPhotoBase64(base64);
       setPhotoMimeType(file.type || 'image/jpeg');
@@ -334,12 +364,25 @@ export default function VisitsTab({
           department: activeVisit.department,
         }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as {
+        apiKeyMissing?: boolean;
+        message?: string;
+        error?: string;
+        transcript?: string;
+        structuredSummary?: {
+          visitHighlights: string[];
+          doctorInstructions: string[];
+          medicationAndFollowUpNotes: string[];
+        };
+        nextVisitDetection?: PostVisitSummary['nextVisitDetection'];
+      };
       if (data.apiKeyMissing) {
         setPostVisitNoApiNotice(data.message || NO_API_KEY_MESSAGE);
         return;
       }
-      if (!res.ok) throw new Error(data.error || '陪診摘要轉換失敗');
+      if (!res.ok || !data.structuredSummary || !data.nextVisitDetection) {
+        throw new Error(data.error || '陪診摘要轉換失敗');
+      }
 
       const summary: PostVisitSummary = {
         summaryId: createEntityId('sum'),
@@ -349,7 +392,7 @@ export default function VisitsTab({
         publishedByName: null,
         lastEditedByName: currentUser.displayName,
         lastEditedAt: new Date().toISOString(),
-        transcript: data.transcript,
+        transcript: data.transcript ?? '',
         audioDurationSeconds: effectiveAudio?.durationSeconds ?? 185,
         attachedPhotoName: photoFileName,
         visitHighlights: data.structuredSummary.visitHighlights,
@@ -494,42 +537,40 @@ export default function VisitsTab({
 
   const handlePublishNow = () => {
     if (!activeVisit) return;
+    let summaryOverride: PostVisitSummary | undefined;
     if (!activeVisit.postVisitSummary) {
       if (manualTranscript.trim()) {
-        // Allow quick direct share from manual text without forcing AI call if desired
+        // Build summary and pass atomically into onPublishSummary to avoid stale closure drop
         const nowIso = new Date().toISOString();
         const lines = manualTranscript
           .split(/[。\n]+/)
           .map((s) => s.trim())
           .filter(Boolean);
-        onUpdateVisit(activeVisit.visitId, (v) => ({
-          ...v,
-          postVisitSummary: {
-            summaryId: createEntityId('sum-direct'),
-            createdAt: nowIso,
-            publishStatus: 'DRAFT_PENDING_REVIEW',
-            publishedAt: null,
-            publishedByName: null,
-            lastEditedByName: currentUser.displayName,
-            lastEditedAt: nowIso,
-            transcript: manualTranscript.trim(),
-            audioDurationSeconds: recordedAudio?.durationSeconds ?? 0,
-            attachedPhotoName: photoFileName,
-            visitHighlights: lines.slice(0, 3),
-            doctorInstructions: lines.slice(0, 2),
-            medicationAndFollowUpNotes: ['請依醫囑按時用藥並追蹤回診。'],
-            nextVisitDetection: {
-              detected: false,
-              dateExpressionType: null,
-              rawSpeechExcerpt: null,
-              candidateDate: null,
-              candidateTimeSlot: null,
-              actionRequired: 'PROMPT_MANUAL_INPUT_OR_SKIP',
-              resolvedStatus: 'UNRESOLVED',
-            },
-            uploadedFromOfflineCache: false,
+        summaryOverride = {
+          summaryId: createEntityId('sum-direct'),
+          createdAt: nowIso,
+          publishStatus: 'DRAFT_PENDING_REVIEW',
+          publishedAt: null,
+          publishedByName: null,
+          lastEditedByName: currentUser.displayName,
+          lastEditedAt: nowIso,
+          transcript: manualTranscript.trim(),
+          audioDurationSeconds: recordedAudio?.durationSeconds ?? 0,
+          attachedPhotoName: photoFileName,
+          visitHighlights: lines.slice(0, 3),
+          doctorInstructions: lines.slice(0, 2),
+          medicationAndFollowUpNotes: ['請依醫囑按時用藥並追蹤回診。'],
+          nextVisitDetection: {
+            detected: false,
+            dateExpressionType: null,
+            rawSpeechExcerpt: null,
+            candidateDate: null,
+            candidateTimeSlot: null,
+            actionRequired: 'PROMPT_MANUAL_INPUT_OR_SKIP',
+            resolvedStatus: 'UNRESOLVED',
           },
-        }));
+          uploadedFromOfflineCache: false,
+        };
       } else {
         setPostVisitError(
           '請先在步驟 1 錄音或輸入看診重點，再點步驟 2 整理後發布給家人。'
@@ -538,7 +579,7 @@ export default function VisitsTab({
       }
     }
 
-    onPublishSummary(activeVisit.visitId);
+    onPublishSummary(activeVisit.visitId, summaryOverride);
     setPostVisitNotice(
       `已將「${activeVisit.hospitalName} ${activeVisit.department}」看診結果分享至「家人動態」，全家人都能立即看到！`
     );
@@ -570,7 +611,14 @@ export default function VisitsTab({
           guidedPrompts: activeVisit.guidedPrompts,
         }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as {
+        apiKeyMissing?: boolean;
+        aiConnected?: boolean;
+        questions?: DoctorQuestion[];
+        assistantNote?: string;
+        error?: string;
+        message?: string;
+      };
       if (data.apiKeyMissing) {
         setPreVisitNoApiNotice(data.message || NO_API_KEY_MESSAGE);
         return;
@@ -587,20 +635,22 @@ export default function VisitsTab({
         return;
       }
 
+      const generatedQuestions = data.questions;
+      const assistantNote = data.assistantNote ?? '已為您整理醫師詢問清單。';
       onUpdateVisit(activeVisit.visitId, (v) => ({
         ...v,
-        doctorQuestions: data.questions,
+        doctorQuestions: generatedQuestions,
         refinementHistory: [
           ...v.refinementHistory,
           {
             id: createEntityId('msg'),
             role: 'assistant',
-            text: data.assistantNote,
+            text: assistantNote,
             timestamp: new Date().toISOString(),
           },
         ],
       }));
-      setPreVisitMessage(data.assistantNote);
+      setPreVisitMessage(assistantNote);
     } catch {
       setPreVisitError('網路連線或 AI 服務暫時無回應，請稍後再試一次。');
     } finally {
@@ -632,15 +682,30 @@ export default function VisitsTab({
           },
         }),
       });
-      const data = await res.json();
-      if (data.apiKeyMissing || data.aiConnected === false || !res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        apiKeyMissing?: boolean;
+        aiConnected?: boolean;
+        questions?: DoctorQuestion[];
+        replyMessage?: string;
+        error?: string;
+        message?: string;
+      };
+      if (data.apiKeyMissing) {
         setPreVisitNoApiNotice(data.message || NO_API_KEY_MESSAGE);
         return;
       }
+      if (!res.ok || data.aiConnected === false || !Array.isArray(data.questions)) {
+        setPreVisitError(
+          data.error || data.message || '提問清單微調暫時失敗，請稍後再試。'
+        );
+        return;
+      }
 
+      const refinedQuestions = data.questions;
+      const replyMessage = data.replyMessage ?? '已為您更新醫師詢問清單。';
       onUpdateVisit(activeVisit.visitId, (v) => ({
         ...v,
-        doctorQuestions: data.questions,
+        doctorQuestions: refinedQuestions,
         refinementHistory: [
           ...v.refinementHistory,
           {
@@ -652,13 +717,13 @@ export default function VisitsTab({
           {
             id: createEntityId('a'),
             role: 'assistant',
-            text: data.replyMessage,
+            text: replyMessage,
             timestamp: new Date().toISOString(),
           },
         ],
       }));
     } catch {
-      setPreVisitNoApiNotice(NO_API_KEY_MESSAGE);
+      setPreVisitError('網路連線異常，提問清單微調暫時無法回應，請稍後再試。');
     } finally {
       setRefining(false);
     }
@@ -823,7 +888,7 @@ export default function VisitsTab({
             )}
 
             {(allowCancelVisit || Boolean(onDeleteVisit)) && (
-              <>
+              <div ref={moreMenuRef} className="relative">
                 <button
                   type="button"
                   data-testid="visit-more-menu-btn"
@@ -855,7 +920,7 @@ export default function VisitsTab({
                     </button>
                   </div>
                 )}
-              </>
+              </div>
             )}
           </div>
         </div>

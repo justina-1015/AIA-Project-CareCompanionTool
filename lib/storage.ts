@@ -65,13 +65,23 @@ export function loadPersistedAppState(): HydratedAppState | null {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
 
-    const parsed = JSON.parse(raw) as PersistedAppState;
-    if (!Array.isArray(parsed.carees) || parsed.carees.length < 1) {
+    const parsed = JSON.parse(raw) as Partial<PersistedAppState> | null;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !Array.isArray(parsed.carees) ||
+      parsed.carees.length < 1
+    ) {
       return null;
     }
 
     const today = getTodayDateStr();
-    const reconciledCarees = parsed.carees.map((c) => {
+    const validCarees = parsed.carees.filter(
+      (c): c is Caree => Boolean(c) && typeof c === 'object' && !Array.isArray(c)
+    );
+    if (validCarees.length < 1) return null;
+
+    const reconciledCarees = validCarees.map((c) => {
       const birthDate =
         c.generalDemographics?.birthDate ||
         `${c.generalDemographics?.birthYear ?? 1955}-01-01`;
@@ -92,8 +102,15 @@ export function loadPersistedAppState(): HydratedAppState | null {
       );
     });
 
-    const migratedCoupons = (parsed.claimedCoupons ?? []).map((item) =>
-      item.ownerUserId ? item : { ...item, ownerUserId: 'cg-yating' }
+    const fallbackOwner =
+      typeof parsed.currentUserId === 'string' && parsed.currentUserId
+        ? parsed.currentUserId
+        : 'cg-yating';
+    const rawCoupons = Array.isArray(parsed.claimedCoupons)
+      ? parsed.claimedCoupons
+      : [];
+    const migratedCoupons = rawCoupons.map((item) =>
+      item.ownerUserId ? item : { ...item, ownerUserId: fallbackOwner }
     );
 
     const validCareeIds = new Set(reconciledCarees.map((c) => c.careeId));
@@ -102,17 +119,28 @@ export function loadPersistedAppState(): HydratedAppState | null {
         ? parsed.activeCareeId
         : reconciledCarees[0].careeId;
 
+    const safeChecklist =
+      parsed.checklistProgress &&
+      typeof parsed.checklistProgress === 'object' &&
+      !Array.isArray(parsed.checklistProgress)
+        ? parsed.checklistProgress
+        : {};
+
     return {
       carees: reconciledCarees,
-      observations: parsed.observations ?? [],
-      visits: parsed.visits ?? [],
-      prescriptions: parsed.prescriptions ?? [],
-      notifications: parsed.notifications ?? [],
+      observations: Array.isArray(parsed.observations) ? parsed.observations : [],
+      visits: Array.isArray(parsed.visits) ? parsed.visits : [],
+      prescriptions: Array.isArray(parsed.prescriptions) ? parsed.prescriptions : [],
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       claimedCoupons: migratedCoupons,
-      offlineQueue: parsed.offlineQueue ?? [],
-      customCaregivers: parsed.customCaregivers ?? [],
-      customPersonas: parsed.customPersonas ?? [],
-      checklistProgress: parsed.checklistProgress ?? {},
+      offlineQueue: Array.isArray(parsed.offlineQueue) ? parsed.offlineQueue : [],
+      customCaregivers: Array.isArray(parsed.customCaregivers)
+        ? parsed.customCaregivers
+        : [],
+      customPersonas: Array.isArray(parsed.customPersonas)
+        ? parsed.customPersonas
+        : [],
+      checklistProgress: safeChecklist,
       activePersonaId: parsed.activePersonaId,
       currentUserId: parsed.currentUserId,
       activeCareeId: safeActiveCareeId,
