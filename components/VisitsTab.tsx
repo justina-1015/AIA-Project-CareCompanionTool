@@ -903,7 +903,7 @@ export default function VisitsTab({
                 {moreMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-12 z-30 min-w-[160px] rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] shadow-lg py-1"
+                    className="absolute right-0 top-12 z-30 min-w-[160px] rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] shadow-md py-1"
                   >
                     <button
                       type="button"
@@ -935,7 +935,7 @@ export default function VisitsTab({
                   key={v.visitId}
                   type="button"
                   onClick={() => onSelectVisit(v.visitId)}
-                  className={`rounded-xl px-3 min-h-[40px] text-xs font-bold transition-colors ${
+                  className={`rounded-xl px-3.5 min-h-[44px] text-xs font-bold transition-all active:scale-[0.98] ${
                     isCurrent
                       ? 'bg-[#2A9D8F] text-white'
                       : 'bg-[#F5EDE4] text-[#2B2D42] hover:bg-[#ECE0D3]'

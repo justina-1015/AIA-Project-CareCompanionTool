@@ -9,7 +9,7 @@
 | 欄位 | 內容 |
 | :--- | :--- |
 | **產品名稱** | 好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務） |
-| **文件版本** | v1.8（全面全端 QA 稽核修復：B2B/AI/領券認證與 CSRF 防護、`tsc` 0 錯誤 / `eslint` 0 錯誤、擴充 9 大非處方用品分類、知識庫問答擴增至 78 筆、雙庫正規化與行動端穩定性強化） |
+| **文件版本** | v1.9（輕量級 UI 視覺質感微調：統一 `rounded-2xl` 卡片與 `rounded-xl` 按鈕圓角、柔和 `shadow-sm` 層次、`tabular-nums` 數字對齊、`active:scale-[0.98]` 按壓回饋與全站 ≥ 44px 觸控熱區） |
 | **更新日期** | 2026-12-26 |
 | **產品型態** | 行動優先雙入口 Web 應用（家庭照護端 Consumer Portal ＋ 合作藥局端 B2B Partner Portal） |
 | **線上展示網址** | https://care-companion-tool.wangyuxiu233.workers.dev/ |
@@ -112,7 +112,7 @@
 ## 6. 功能需求規格（Functional Requirements）
 
 ### FR-01：系統基礎框架、無障礙、主題模式與持久化 `[WBS 1.1–1.6]`
-- **FR-01.1 無障礙設計與高齡大字模式**：全站採用高對比暖色系（WCAG AA/AAA），支援 360px 窄螢幕；提供一鍵「高齡大字模式（Elder Mode）」放大字級與按鈕觸控熱區（≥ 44px）。
+- **FR-01.1 無障礙設計與高齡大字模式**：全站採用高對比暖色系（WCAG AA/AAA），維持「活力暖陽橘（`#E07A38`）× 晴朗薄荷青（`#2A9D8F`）」配色，統一主要卡片 `rounded-2xl`／按鈕輸入框 `rounded-xl`／柔和 `shadow-sm` 陰影、日期與數值 `tabular-nums` 對齊、`active:scale-[0.98]` 點擊回饋與平滑 Sheet 遮罩；支援 360px 窄螢幕、全面 ≥ 44px 觸控熱區與一鍵「高齡大字模式（Elder Mode）」。
 - **FR-01.2 深色／明亮模式（Dark / Bright Mode）**：提供 `html.dark-mode` 暖炭深色主題（涵蓋底色、卡片、文字、邊框、表單、底部導覽列與 Leaflet 地圖柔化濾鏡），內建防閃白啟動腳本並將偏好記憶於裝置 `localStorage`（`carecompanion_theme_mode`）；於家庭端頂部列、設定頁「`外觀模式（深色／明亮）`」、合作藥局端頂部列與登入頁右上角皆可一鍵切換。
 - **FR-01.3 四分頁導覽與捲動歸零**：底部四分頁（`首頁`、`日常紀錄`、`家人動態`、`藥局與優惠`）固定顯示；切換主分頁或子頁籤時自動捲動至頁面頂端，避免長頁面裁切頁首。
 - **FR-01.4 雙隔離 D1 雲端持久化與離線佇列**：Cloudflare Workers 版採用實體隔離之雙 D1 資料庫：`care-companion-health-db`（家庭帳號、Session、加密密碼與 `family_states` 樂觀鎖雲端同步，具 `isValidFamilyStateShape` 結構驗證與 UTF-8 900 KB 上限 `413` 防護，並已預置 `2027/01/06` Demo 期間之就診／慢箋／觀察／通知資料）與 `care-companion-commerce-db`（**17 間合作藥局、28+ 筆優惠券歸因、78 筆合規知識庫**，服務代碼已統一為 `FAMILY_CHILD_FRIENDLY`）；`main` AI Studio 單機預覽版同步收錄 17 家藥局、9 大非處方用品分類與 `localStorage`（`v14`）型別防呆持久化。

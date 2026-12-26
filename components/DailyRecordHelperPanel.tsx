@@ -793,7 +793,7 @@ export default function DailyRecordHelperPanel({
           <div
             ref={draftCardRef}
             data-testid="voice-draft-preview-card"
-            className="rounded-2xl border-2 border-[#2A9D8F] bg-[#FFFFFF] p-3.5 sm:p-4 shadow-md space-y-3 min-w-0"
+            className="rounded-2xl border border-[#2A9D8F] bg-[#FFFFFF] p-4 shadow-sm space-y-3 min-w-0"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs sm:text-sm font-extrabold text-[#1F7A6F] flex items-start gap-1.5 break-words whitespace-normal leading-snug">

@@ -242,7 +242,7 @@ export default function RealPharmacyLeafletMap({
           type="button"
           onClick={() => mapRef.current?.zoomIn()}
           aria-label="放大地圖"
-          className="h-9 w-9 flex items-center justify-center text-[#2B2D42] hover:bg-[#FFFBF7] border-b border-[#EFE6DD]"
+          className="h-11 w-11 flex items-center justify-center text-[#2B2D42] hover:bg-[#FFFBF7] border-b border-[#EFE6DD] transition-all active:scale-[0.96]"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -250,7 +250,7 @@ export default function RealPharmacyLeafletMap({
           type="button"
           onClick={() => mapRef.current?.zoomOut()}
           aria-label="縮小地圖"
-          className="h-9 w-9 flex items-center justify-center text-[#2B2D42] hover:bg-[#FFFBF7] border-b border-[#EFE6DD]"
+          className="h-11 w-11 flex items-center justify-center text-[#2B2D42] hover:bg-[#FFFBF7] border-b border-[#EFE6DD] transition-all active:scale-[0.96]"
         >
           <Minus className="h-4 w-4" />
         </button>
@@ -258,7 +258,7 @@ export default function RealPharmacyLeafletMap({
           type="button"
           onClick={fitAllPoints}
           aria-label="重設地圖視野"
-          className="h-9 w-9 flex items-center justify-center text-[#2A9D8F] hover:bg-[#EBF8F6]"
+          className="h-11 w-11 flex items-center justify-center text-[#2A9D8F] hover:bg-[#EBF8F6] transition-all active:scale-[0.96]"
         >
           <Crosshair className="h-4 w-4" />
         </button>

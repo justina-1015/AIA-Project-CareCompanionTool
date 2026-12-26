@@ -1,6 +1,6 @@
 # 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
-- **文件版本**：v1.7（完成全面全端 QA 稽核修復：認證與 CSRF 防護、`tsc` 0 / `eslint` 0、9 大非處方用品分類、78 筆知識庫問答與雙分支同步驗證）
+- **文件版本**：v1.8（輕量級 UI 視覺質感微調：圓角／陰影收斂、按壓微互動、`tabular-nums` 與全站 ≥ 44px 觸控熱區驗證）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
 - **技術棧**：Next.js 15（App Router / Standalone）、React 19、TypeScript 5.9、Tailwind CSS v4、Motion、Leaflet + OpenStreetMap、`@google/genai`（預設 `gemini-3.5-flash-lite`）、`opencc-js`、Lucide Icons、`qrcode.react`；Cloudflare Workers 分支採用 `vinext`、`@vinext/cloudflare`、`@cloudflare/vite-plugin`、`cf` 與雙隔離 **Cloudflare D1** 資料庫
 - **盤點日期**：2026-12-26
@@ -72,7 +72,7 @@
 | WBS 編碼 | 工作包名稱 | 核心功能與交付物（Deliverables） | 對應程式碼模組 | 驗收基準（Acceptance Criteria） |
 | :--- | :--- | :--- | :--- | :--- |
 | **1.1** | 雙分支部署架構與可觀測性 | `main` 保留 Next.js Standalone（`output: 'standalone'` + `server.js`）供 Google AI Studio / Cloud Run；`cloudflare-deploy` 使用 `vinext` + `@cloudflare/vite-plugin` + `cf` 部署至 Cloudflare Workers，並啟用 Logs／Traces（`0.05`）／Issues 監控 | `next.config.ts`<br>`server.js`<br>`vite.config.ts`（deploy 分支）<br>`cloudflare.config.ts`（deploy 分支） | `main` 可穩定運行 `node server.js`；Cloudflare 線上版回傳 HTTP 200 且觀測設定生效 |
-| **1.2** | 高對比無障礙設計系統、深色／明亮模式與高齡大字模式 | 符合 WCAG AA/AAA 對比暖色系與 `html.dark-mode` 暖炭深色主題（`localStorage` 記憶＋防閃白腳本＋地圖柔化濾鏡），家庭端／藥局端／設定頁／登入頁皆具切換按鈕；支援 360px 窄螢幕與 ≥ 44px 觸控熱區（Elder Mode） | `app/layout.tsx`<br>`app/globals.css`<br>`components/CareCompanionApp.tsx`<br>`components/CloudAuthGate.tsx`<br>`components/PharmacyPartnerPortal.tsx` | 明亮／深色與大字模式即時切換、重整保留偏好且視覺對比清晰 |
+| **1.2** | 高對比無障礙設計系統、深色／明亮模式與高齡大字模式 | 符合 WCAG AA/AAA 對比暖色系與 `html.dark-mode` 暖炭深色主題（`localStorage` 記憶＋防閃白腳本＋地圖柔化濾鏡），統一 `rounded-2xl` 卡片／`rounded-xl` 按鈕／柔和 `shadow-sm`、`tabular-nums` 數字對齊、`active:scale-[0.98]` 按壓回饋與平滑 Sheet 遮罩；支援 360px 窄螢幕與全站 ≥ 44px 觸控熱區（Elder Mode） | `app/layout.tsx`<br>`app/globals.css`<br>`components/ui/AccessiblePrimitives.tsx`<br>`components/BottomTabBar.tsx`<br>`components/HomeHubTab.tsx`<br>`components/CareCompanionApp.tsx`<br>`components/CloudAuthGate.tsx`<br>`components/PharmacyPartnerPortal.tsx` | 明亮／深色與大字模式即時切換、360px 無破版、主要互動元件皆 ≥ 44px |
 | **1.3** | 四分頁深色導覽與捲動歸零 | 深色高對比底部 Tab Bar（`首頁`、`日常紀錄`、`家人動態`、`藥局與優惠`）；切換分頁與子頁籤自動捲動至頂端 | `components/BottomTabBar.tsx`<br>`components/CareCompanionApp.tsx` | 切換任一分頁皆由頂端顯示，無頁首裁切 |
 | **1.4** | 雙隔離 D1 資料庫與狀態同步 | Cloudflare Workers 版以 `care-companion-health-db`（`families`, `users`, `sessions`, `family_states`, `auth_audit_logs`）與 `care-companion-commerce-db`（`pharmacies`, `coupon_attributions`, `pharmacy_knowledge_docs`）實體隔離，並透過 JSON 內容比對防止重複寫入；`main` 維持 `localStorage`（`v14`） | `migrations/*.sql`<br>`migrations-health/*.sql`<br>`lib/health-db.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`lib/storage.ts` | 藥師存取家庭 API 回傳 `403`；未變更狀態不重複寫入 D1 |
 | **1.5** | 單一來源 PRD 下載端點 | 透過 Vite `?raw`（Next.js webpack `asset/source`）直接打包根目錄 `PRD.md`，相容無檔案系統的 Workers 環境 | `app/api/docs/prd/route.ts`<br>`types/raw.d.ts`<br>`next.config.ts` | `GET /api/docs/prd` 回傳 HTTP 200（`text/markdown; charset=utf-8`）且與 `PRD.md` 一致 |

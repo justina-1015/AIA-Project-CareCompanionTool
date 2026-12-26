@@ -694,7 +694,7 @@ export default function PharmacyPartnerPortal({
                                     setScanInput(c.couponCode);
                                     void executeRedeem(c.couponCode);
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-[#4A6B82]/30 bg-[#FFFEFC] px-3 min-h-[38px] text-xs font-bold text-[#344E61] hover:bg-[#EDF3F7] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#4A6B82]/30 bg-[#FFFEFC] px-3.5 min-h-[44px] text-xs font-bold text-[#344E61] hover:bg-[#EDF3F7] disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-[0.98] whitespace-nowrap shrink-0"
                                 >
                                   <ScanLine className="h-3.5 w-3.5" />
                                   <span>
@@ -718,7 +718,7 @@ export default function PharmacyPartnerPortal({
                         <button
                           type="button"
                           onClick={() => void fetchAnalytics()}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[#4A6B82] hover:underline min-h-[36px]"
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4A6B82] hover:underline min-h-[44px] px-1 transition-all active:scale-[0.98]"
                         >
                           <RefreshCw
                             className={`h-3.5 w-3.5 ${
@@ -926,7 +926,7 @@ export default function PharmacyPartnerPortal({
                         <button
                           type="button"
                           onClick={() => void fetchKnowledge()}
-                          className="text-xs font-bold text-[#4A6B82] hover:underline min-h-[36px]"
+                          className="text-xs font-bold text-[#4A6B82] hover:underline min-h-[44px] px-1 transition-all active:scale-[0.98]"
                         >
                           更新
                         </button>
@@ -970,7 +970,7 @@ export default function PharmacyPartnerPortal({
                                     type="button"
                                     aria-label="下架此條目"
                                     onClick={() => void handleDeleteKnowledge(doc.docId)}
-                                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-[#7A2828] hover:bg-[#FDF2F2] shrink-0"
+                                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#7A2828] hover:bg-[#FDF2F2] transition-all active:scale-[0.96] shrink-0"
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </button>
