@@ -12,9 +12,17 @@ import {
   deleteKnowledgeDoc,
   listKnowledgeDocs,
 } from '@/lib/pharmacy-rag-db';
-import type { NonRxProduct, PharmacyKnowledgeCategory } from '@/lib/types';
+import {
+  NON_RX_PRODUCT_CATEGORY_OPTIONS,
+  type NonRxProduct,
+  type PharmacyKnowledgeCategory,
+} from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
+
+const VALID_PRODUCT_CATEGORIES = new Set<NonRxProduct['category']>(
+  NON_RX_PRODUCT_CATEGORY_OPTIONS.map((opt) => opt.value)
+);
 
 const VALID_CATEGORIES = new Set<PharmacyKnowledgeCategory>([
   'BUSINESS_HOURS',
@@ -115,7 +123,10 @@ export async function POST(request: Request) {
           ? parsed.data.syncToRecommendationCard
           : true,
       productCategory:
-        typeof parsed.data.productCategory === 'string'
+        typeof parsed.data.productCategory === 'string' &&
+        VALID_PRODUCT_CATEGORIES.has(
+          parsed.data.productCategory as NonRxProduct['category']
+        )
           ? (parsed.data.productCategory as NonRxProduct['category'])
           : undefined,
     });

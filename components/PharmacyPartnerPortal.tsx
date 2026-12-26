@@ -28,15 +28,16 @@ import {
 } from './ui/AccessiblePrimitives';
 import { formatDateTimeTw } from '@/lib/nhi-calculator';
 import type { TestPersona } from '@/lib/test-personas';
-import type {
-  CaregiverMember,
-  ClaimedAttribution,
-  NonRxProduct,
-  PartnerTab,
-  PharmacyAnalyticsSummary,
-  PharmacyKnowledgeCategory,
-  PharmacyKnowledgeDoc,
-  PharmacyPartner,
+import {
+  NON_RX_PRODUCT_CATEGORY_OPTIONS,
+  type CaregiverMember,
+  type ClaimedAttribution,
+  type NonRxProduct,
+  type PartnerTab,
+  type PharmacyAnalyticsSummary,
+  type PharmacyKnowledgeCategory,
+  type PharmacyKnowledgeDoc,
+  type PharmacyPartner,
 } from '@/lib/types';
 
 interface PharmacyPartnerPortalProps {
@@ -811,9 +812,11 @@ export default function PharmacyPartnerPortal({
                               }
                               className="w-full rounded-xl border border-[#D9D0C3] bg-[#FFFEFC] px-3 min-h-[46px] text-sm font-medium text-[#24313C]"
                             >
-                              <option value="ELDER_CARE">長者居家照護與輔具</option>
-                              <option value="FAMILY_CHILD">婦幼親子日常照護</option>
-                              <option value="HOME_HEALTH">居家健康量測用品</option>
+                              {NON_RX_PRODUCT_CATEGORY_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
                             </select>
                           </div>
                         )}
