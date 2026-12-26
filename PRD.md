@@ -9,7 +9,7 @@
 | 欄位 | 內容 |
 | :--- | :--- |
 | **產品名稱** | 好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務） |
-| **文件版本** | v1.6（新增一鍵領取全部優惠券、修復新增／刪除看診與行事曆同步、通過 38 項單元測試與 13 項線上 API 稽核） |
+| **文件版本** | v1.7（完成 React 效能與 Clean Code 重構：`React.lazy` 拆分地圖與 B2B 藥局端、`useMemo` / `Map` $O(1)$ 索引、debounce 序列化延後、純函式抽離與 40 項單元測試全數通過） |
 | **更新日期** | 2026-12-26 |
 | **產品型態** | 行動優先雙入口 Web 應用（家庭照護端 Consumer Portal ＋ 合作藥局端 B2B Partner Portal） |
 | **線上展示網址** | https://care-companion-tool.wangyuxiu233.workers.dev/ |
@@ -111,12 +111,13 @@
 
 ## 6. 功能需求規格（Functional Requirements）
 
-### FR-01：系統基礎框架、無障礙、主題模式與持久化 `[WBS 1.1–1.5]`
+### FR-01：系統基礎框架、無障礙、主題模式與持久化 `[WBS 1.1–1.6]`
 - **FR-01.1 無障礙設計與高齡大字模式**：全站採用高對比暖色系（WCAG AA/AAA），支援 360px 窄螢幕；提供一鍵「高齡大字模式（Elder Mode）」放大字級與按鈕觸控熱區（≥ 44px）。
 - **FR-01.2 深色／明亮模式（Dark / Bright Mode）**：提供 `html.dark-mode` 暖炭深色主題（涵蓋底色、卡片、文字、邊框、表單、底部導覽列與 Leaflet 地圖柔化濾鏡），內建防閃白啟動腳本並將偏好記憶於裝置 `localStorage`（`carecompanion_theme_mode`）；於家庭端頂部列、設定頁「`外觀模式（深色／明亮）`」、合作藥局端頂部列與登入頁右上角皆可一鍵切換。
 - **FR-01.3 四分頁導覽與捲動歸零**：底部四分頁（`首頁`、`日常紀錄`、`家人動態`、`藥局與優惠`）固定顯示；切換主分頁或子頁籤時自動捲動至頁面頂端，避免長頁面裁切頁首。
 - **FR-01.4 雙隔離 D1 雲端持久化與離線佇列**：Cloudflare Workers 版採用實體隔離之雙 D1 資料庫：`care-companion-health-db`（家庭帳號、Session、加密密碼與 `family_states` 樂觀鎖雲端同步，採**每家庭單一列 `state_json`＋`version` 遞增**儲存，並已預置 `2027/01/06` Demo 期間之就診／慢箋／觀察／通知資料）與 `care-companion-commerce-db`（**17 間合作藥局、28+ 筆優惠券歸因、46 筆合規知識庫**）；`main` AI Studio 單機預覽版同步收錄 17 家藥局、完整漏斗基準、23 筆預設優惠券、`2027/01/06` Demo 種子資料與擴充知識庫並使用 `localStorage`（`v14`）持久化。
 - **FR-01.5 正式版介面去開發註記**：全面移除測試模擬開關、情境驗收步驟、測試範例帶入按鈕、技術術語（D1／RAG／PBKDF2／API）與所有後台 ID 顯示（`docId`、`ph-*`、`fam-*`、`usr-*`、`KB-*`）。
+- **FR-01.6 前端效能最佳化與 Clean Code 規範**：B2B 合作藥局端 `PharmacyPartnerPortal` 與 `RealPharmacyLeafletMap`（含 Leaflet 主體與樣式）須以 `React.lazy` + `<Suspense>` 動態載入（搭配等高骨架屏避免版面跳動）；首頁月曆／慢箋日期查詢與藥局領券對照採 `useMemo` + `Map` $O(1)$ 索引，避免重複掃描陣列；雲端狀態自動儲存之 `JSON.stringify` 比對須置於 `600ms` debounce 回呼內執行；跨元件重複邏輯（距離格式 `formatDistanceLabel`、慢箋日期索引 `indexRefillEventsByDate`、刪除看診與引用清理 `removeVisitAndCleanReferences`）抽離至 `lib/` 純函式並具單元測試覆蓋。
 
 ### FR-02：身分角色、被照護者建檔與自述病史治理 `[WBS 2.1–2.4]`
 - **FR-02.1 密碼登入與雙邀請碼區分**：正式版未登入前由 `CloudAuthGate` 攔截，所有帳號切換須登出並重新輸入密碼；明確區分**「家庭群組邀請碼」**（供新家人註冊加入家庭帳號）與**「家人共用檔案碼」**（供已註冊家人串連個別被照護者檔案）。
@@ -188,7 +189,7 @@
 | 類別 | 需求說明 |
 | :--- | :--- |
 | **可用性與行動體驗** | 支援 360px 窄螢幕手機；模擬地圖避開標籤重疊與縮放鈕遮蔽；長名稱按鈕自動換行；高齡大字模式（WCAG AA/AAA） |
-| **效能與媒體最佳化** | 17 張藥局門市情境圖片全數壓縮為 `900×672` JPEG（`71.2–152.4 KB`，較原圖大幅縮減載入體積；其中 1 張採 Unsplash 免費授權實拍圖）；RAG 問答回應 `< 20ms`；AI 文字端點改用 `gemini-3.5-flash-lite`（實測約 2.4 秒） |
+| **效能與媒體最佳化** | `React.lazy` 動態拆分 `PharmacyPartnerPortal`（`30.55 kB` / gzip `9.42 kB`）、`RealPharmacyLeafletMap`（`6.75 kB` / gzip `2.72 kB` + CSS `10.30 kB`）與 `leaflet-src`（`148.16 kB` / gzip `43.01 kB`），首次載入減少 `185.46 kB` JS（gzip `55.15 kB`）與 `10.30 kB` CSS；主容器 `CareCompanionApp` 為 client `566.08 kB` / SSR `561.22 kB`；17 張藥局門市情境圖片全數壓縮為 `900×672` JPEG（`71.2–152.4 KB`，較原圖大幅縮減載入體積；其中 1 張採 Unsplash 免費授權實拍圖）；RAG 問答回應 `< 20ms`；AI 文字端點改用 `gemini-3.5-flash-lite`（實測約 2.4 秒） |
 | **一致性與併發防護** | 慢箋領藥採前端狀態層 `expectedVersion` 樂觀鎖防重複標記；藥局優惠券核銷 API 內建 `HTTP 409 Conflict` 防重複／跨店核銷；優惠碼依 `ownerUserId` 隔離 |
 | **離線韌性** | 支援離線狀態暫存紀錄至離線佇列，網路恢復後一鍵回補同步 |
 | **可靠性與可觀測性** | Gemini API 具重試、多模型降級、端點備援與冷卻機制；Cloudflare Workers 啟用 Logs、Traces（取樣率 `0.05`）與 Issues 監控 |
