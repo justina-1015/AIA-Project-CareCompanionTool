@@ -154,7 +154,9 @@ export default function PharmacyPartnerPortal({
     storeInfo?.name ?? STORE_FALLBACK_NAME[pharmacyId] ?? '合作社區藥局';
   const storeDistrict = storeInfo?.district ?? '台北市大安區';
   const personaDisplayName =
-    activePersona.name.split('（')[0].trim() || currentUser.displayName;
+    currentUser.displayName ||
+    activePersona.name.split('（')[0].trim() ||
+    '合作藥師';
 
   const fetchAnalytics = useCallback(async () => {
     setLoadingAnalytics(true);
@@ -376,8 +378,8 @@ export default function PharmacyPartnerPortal({
               <button
                 type="button"
                 onClick={onOpenPersonaSheet}
-                title={`切換帳號：${activePersona.name}`}
-                aria-label={`目前帳號 ${activePersona.name}，點擊切換帳號`}
+                title={`帳號：${personaDisplayName}`}
+                aria-label={`目前帳號 ${personaDisplayName}`}
                 className="inline-flex items-center gap-1.5 h-10 sm:h-11 px-2.5 sm:px-3 rounded-full border border-[#F6D5BE] bg-[#FFF4EC] text-[#C05621] font-extrabold text-xs sm:text-sm hover:bg-[#FFE8D6] active:scale-95 transition-all shrink-0 max-w-[150px] sm:max-w-[200px]"
               >
                 <Store className="h-4 w-4 text-[#E07A38] shrink-0" aria-hidden="true" />

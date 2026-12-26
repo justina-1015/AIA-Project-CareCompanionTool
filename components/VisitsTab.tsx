@@ -1023,8 +1023,8 @@ export default function VisitsTab({
             value={manualTranscript}
             onChange={(e) => setManualTranscript(e.target.value)}
             rows={3}
-            placeholder="可留空（僅用上方錄音），或直接輸入看診重點與醫師交代..."
-            className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] focus:bg-[#FFFFFF] px-3.5 py-2.5 text-base text-[#2B2D42] leading-relaxed transition-colors"
+            placeholder="例：醫師說最近早上血壓偏高，降血壓藥改成早上飯後吃半顆；開立三個月慢箋，交代兩週後上午回診追蹤。"
+            className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] focus:bg-[#FFFFFF] px-3.5 py-2.5 text-base text-[#2B2D42] placeholder:text-[#9CA3AF] leading-relaxed transition-colors"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">

@@ -14,7 +14,9 @@ export async function GET(request: Request) {
       );
     }
 
-    const members = await getFamilyMembers(session.familyId);
+    const isPartner =
+      session.role === 'PHARMACY_PARTNER' || !session.familyId;
+    const members = isPartner ? [] : await getFamilyMembers(session.familyId!);
     return NextResponse.json(
       {
         authenticated: true,
@@ -23,12 +25,15 @@ export async function GET(request: Request) {
           email: session.email,
           displayName: session.displayName,
           role: session.role,
+          linkedPharmacyId: session.linkedPharmacyId,
         },
-        family: {
-          familyId: session.familyId,
-          name: session.familyName,
-          inviteCode: session.familyInviteCode,
-        },
+        family: isPartner
+          ? null
+          : {
+              familyId: session.familyId,
+              name: session.familyName,
+              inviteCode: session.familyInviteCode,
+            },
         members,
       },
       { headers: { 'Cache-Control': 'no-store' } }

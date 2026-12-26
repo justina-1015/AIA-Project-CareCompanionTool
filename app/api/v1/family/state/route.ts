@@ -17,17 +17,25 @@ export async function GET(request: Request) {
       );
     }
 
+    if (session.role === 'PHARMACY_PARTNER' || !session.familyId) {
+      return NextResponse.json(
+        { error: '合作藥局帳號無權存取家庭健康資料。' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const bundle = await getFamilyBundle({
       user: {
         userId: session.userId,
         email: session.email,
         displayName: session.displayName,
         role: session.role,
+        linkedPharmacyId: session.linkedPharmacyId,
       },
       family: {
         familyId: session.familyId,
-        name: session.familyName,
-        inviteCode: session.familyInviteCode,
+        name: session.familyName ?? '我的家庭',
+        inviteCode: session.familyInviteCode ?? '',
       },
     });
 
@@ -59,6 +67,13 @@ export async function PUT(request: Request) {
       return NextResponse.json(
         { error: '尚未登入正式家庭帳號，無法儲存雲端健康資料。' },
         { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    if (session.role === 'PHARMACY_PARTNER' || !session.familyId) {
+      return NextResponse.json(
+        { error: '合作藥局帳號無權修改家庭健康資料。' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 

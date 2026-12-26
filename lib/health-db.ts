@@ -6,6 +6,7 @@ import {
   hashPassword,
   sha256Hex,
   verifyPassword,
+  type AccountRole,
   type FamilyMemberRole,
 } from './health-auth';
 import type {
@@ -44,7 +45,8 @@ export interface CloudUserInfo {
   userId: string;
   email: string;
   displayName: string;
-  role: FamilyMemberRole;
+  role: AccountRole;
+  linkedPharmacyId?: string | null;
 }
 
 export interface CloudFamilyInfo {
@@ -55,9 +57,9 @@ export interface CloudFamilyInfo {
 
 export interface CloudFamilyBundle {
   user: CloudUserInfo;
-  family: CloudFamilyInfo;
+  family: CloudFamilyInfo | null;
   members: CloudFamilyMember[];
-  state: CloudFamilyStatePayload;
+  state: CloudFamilyStatePayload | null;
   version: number;
   updatedAt: string;
   updatedByName: string;
@@ -70,10 +72,11 @@ interface UserAuthRow {
   password_hash: string;
   password_salt: string;
   password_iterations: number;
-  family_id: string;
-  family_name: string;
-  invite_code: string;
-  role: FamilyMemberRole;
+  family_id: string | null;
+  family_name: string | null;
+  invite_code: string | null;
+  role: AccountRole;
+  linked_pharmacy_id: string | null;
 }
 
 interface FamilyRow {
@@ -474,9 +477,10 @@ export async function authenticateUser(input: {
     .prepare(
       `SELECT
          u.user_id, u.email, u.display_name, u.password_hash, u.password_salt,
-         u.password_iterations, u.family_id, f.name AS family_name, f.invite_code, u.role
+         u.password_iterations, u.family_id, f.name AS family_name, f.invite_code,
+         u.role, u.linked_pharmacy_id
        FROM users u
-       INNER JOIN families f ON f.family_id = u.family_id
+       LEFT JOIN families f ON f.family_id = u.family_id
        WHERE u.email = ?`
     )
     .bind(email)
@@ -523,17 +527,40 @@ export async function authenticateUser(input: {
     action: 'LOGIN_SUCCESS',
   });
 
+  if (userRow.role === 'PHARMACY_PARTNER' || !userRow.family_id) {
+    return {
+      ok: true,
+      sessionToken,
+      bundle: {
+        user: {
+          userId: userRow.user_id,
+          email: userRow.email,
+          displayName: userRow.display_name,
+          role: userRow.role,
+          linkedPharmacyId: userRow.linked_pharmacy_id ?? 'ph-daan-01',
+        },
+        family: null,
+        members: [],
+        state: null,
+        version: 0,
+        updatedAt: now,
+        updatedByName: userRow.display_name,
+      },
+    };
+  }
+
   const bundle = await getFamilyBundle({
     user: {
       userId: userRow.user_id,
       email: userRow.email,
       displayName: userRow.display_name,
       role: userRow.role,
+      linkedPharmacyId: userRow.linked_pharmacy_id,
     },
     family: {
       familyId: userRow.family_id,
-      name: userRow.family_name,
-      inviteCode: userRow.invite_code,
+      name: userRow.family_name ?? '我的家庭',
+      inviteCode: userRow.invite_code ?? '',
     },
   });
 
@@ -543,7 +570,7 @@ export async function authenticateUser(input: {
 export async function revokeSession(params: {
   tokenHash: string;
   userId: string;
-  familyId: string;
+  familyId: string | null;
 }): Promise<void> {
   const db = getHealthDb();
   await db

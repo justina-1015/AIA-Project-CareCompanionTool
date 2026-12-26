@@ -158,14 +158,12 @@ export default function CareCompanionApp() {
   const [showAppSettingsSheet, setShowAppSettingsSheet] = useState(false);
   const [showCloudAccountSheet, setShowCloudAccountSheet] = useState(false);
   const [cloudSession, setCloudSession] = useState<ActiveCloudSession | null>(null);
-  const [cloudSyncStatus, setCloudSyncStatus] = useState<
-    'idle' | 'saving' | 'saved' | 'error'
-  >('idle');
   const cloudReadyRef = useRef(false);
   const cloudVersionRef = useRef(1);
   const cloudSavingRef = useRef(false);
   const cloudDirtyRef = useRef(false);
   const skipNextCloudSaveRef = useRef(false);
+  const lastSavedCloudJsonRef = useRef<string>('');
   const latestCloudPayloadRef = useRef<CloudFamilyStatePayload | null>(null);
   const [simulatedToday, setSimulatedToday] = useState<string>(() =>
     getTodayDateStr()
@@ -305,16 +303,49 @@ export default function CareCompanionApp() {
     cloudVersionRef.current = bundle.version;
     cloudDirtyRef.current = false;
 
-    const nextCarees = bundle.state.carees ?? [];
-    setCarees(nextCarees);
-    setActiveCareeId(bundle.state.activeCareeId ?? nextCarees[0]?.careeId ?? '');
-    setObservations(bundle.state.observations ?? []);
-    setVisits(bundle.state.visits ?? []);
-    setPrescriptions(bundle.state.prescriptions ?? []);
-    setNotifications(bundle.state.notifications ?? []);
-    setClaimedCoupons(bundle.state.claimedCoupons ?? []);
-    if (typeof bundle.state.elderMode === 'boolean') {
-      setElderMode(bundle.state.elderMode);
+    const state = bundle.state;
+    const isPartner = bundle.user.role === 'PHARMACY_PARTNER' || !state;
+    if (isPartner) {
+      lastSavedCloudJsonRef.current = '';
+      setCurrentUserId(bundle.user.userId);
+      setCloudSession({
+        user: bundle.user,
+        family: null,
+        members: [],
+        version: 0,
+        updatedAt: bundle.updatedAt,
+        updatedByName: bundle.updatedByName,
+      });
+      return;
+    }
+
+    const nextCarees = state.carees ?? [];
+    const nextActiveCareeId =
+      state.activeCareeId ?? nextCarees[0]?.careeId ?? '';
+    const nextElderMode =
+      typeof state.elderMode === 'boolean' ? state.elderMode : false;
+    const normalizedPayload: CloudFamilyStatePayload = {
+      carees: nextCarees,
+      observations: state.observations ?? [],
+      visits: state.visits ?? [],
+      prescriptions: state.prescriptions ?? [],
+      notifications: state.notifications ?? [],
+      claimedCoupons: state.claimedCoupons ?? [],
+      activeCareeId: nextActiveCareeId,
+      elderMode: nextElderMode,
+    };
+    lastSavedCloudJsonRef.current = JSON.stringify(normalizedPayload);
+    latestCloudPayloadRef.current = normalizedPayload;
+
+    setCarees(normalizedPayload.carees);
+    setActiveCareeId(nextActiveCareeId);
+    setObservations(normalizedPayload.observations);
+    setVisits(normalizedPayload.visits);
+    setPrescriptions(normalizedPayload.prescriptions);
+    setNotifications(normalizedPayload.notifications);
+    setClaimedCoupons(normalizedPayload.claimedCoupons);
+    if (typeof state.elderMode === 'boolean') {
+      setElderMode(state.elderMode);
     }
     setCurrentUserId(bundle.user.userId);
     setSelectedVisitId(null);
@@ -327,23 +358,33 @@ export default function CareCompanionApp() {
       updatedAt: bundle.updatedAt,
       updatedByName: bundle.updatedByName,
     });
-    setCloudSyncStatus('saved');
     window.setTimeout(() => {
       cloudReadyRef.current = true;
     }, 0);
   }, []);
 
+  const cloudUserId = cloudSession?.user.userId ?? null;
+  const cloudRole = cloudSession?.user.role ?? null;
+
   const flushCloudStateSave = useCallback(async () => {
-    if (!cloudReadyRef.current || !latestCloudPayloadRef.current) return;
+    if (
+      !cloudReadyRef.current ||
+      !latestCloudPayloadRef.current ||
+      cloudRole === 'PHARMACY_PARTNER'
+    ) {
+      return;
+    }
+    const payloadToSave = latestCloudPayloadRef.current;
+    const nextJson = JSON.stringify(payloadToSave);
+    if (nextJson === lastSavedCloudJsonRef.current) return;
+
     if (cloudSavingRef.current) {
       cloudDirtyRef.current = true;
       return;
     }
 
     cloudSavingRef.current = true;
-    setCloudSyncStatus('saving');
     try {
-      const payloadToSave = latestCloudPayloadRef.current;
       const res = await fetch('/api/v1/family/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -369,15 +410,31 @@ export default function CareCompanionApp() {
         cloudVersionRef.current = data.version;
         cloudDirtyRef.current = false;
         const latestCarees = data.state.carees ?? [];
+        const latestActiveCareeId =
+          data.state.activeCareeId ?? latestCarees[0]?.careeId ?? '';
+        const latestElderMode =
+          typeof data.state.elderMode === 'boolean'
+            ? data.state.elderMode
+            : false;
+        const conflictPayload: CloudFamilyStatePayload = {
+          carees: latestCarees,
+          observations: data.state.observations ?? [],
+          visits: data.state.visits ?? [],
+          prescriptions: data.state.prescriptions ?? [],
+          notifications: data.state.notifications ?? [],
+          claimedCoupons: data.state.claimedCoupons ?? [],
+          activeCareeId: latestActiveCareeId,
+          elderMode: latestElderMode,
+        };
+        lastSavedCloudJsonRef.current = JSON.stringify(conflictPayload);
+        latestCloudPayloadRef.current = conflictPayload;
         setCarees(latestCarees);
-        setActiveCareeId(
-          data.state.activeCareeId ?? latestCarees[0]?.careeId ?? ''
-        );
-        setObservations(data.state.observations ?? []);
-        setVisits(data.state.visits ?? []);
-        setPrescriptions(data.state.prescriptions ?? []);
-        setNotifications(data.state.notifications ?? []);
-        setClaimedCoupons(data.state.claimedCoupons ?? []);
+        setActiveCareeId(latestActiveCareeId);
+        setObservations(conflictPayload.observations);
+        setVisits(conflictPayload.visits);
+        setPrescriptions(conflictPayload.prescriptions);
+        setNotifications(conflictPayload.notifications);
+        setClaimedCoupons(conflictPayload.claimedCoupons);
         if (typeof data.state.elderMode === 'boolean') {
           setElderMode(data.state.elderMode);
         }
@@ -391,16 +448,15 @@ export default function CareCompanionApp() {
               }
             : prev
         );
-        setCloudSyncStatus('saved');
         showToast('偵測到其他家人剛更新資料，已自動為您載入最新雲端版本。');
         return;
       }
 
       if (!res.ok || !data.saved || !data.version) {
-        setCloudSyncStatus('error');
         return;
       }
 
+      lastSavedCloudJsonRef.current = nextJson;
       cloudVersionRef.current = data.version;
       setCloudSession((prev) =>
         prev
@@ -412,9 +468,8 @@ export default function CareCompanionApp() {
             }
           : prev
       );
-      setCloudSyncStatus('saved');
     } catch {
-      setCloudSyncStatus('error');
+      // Network error; retry on next edit
     } finally {
       cloudSavingRef.current = false;
       if (cloudDirtyRef.current) {
@@ -422,7 +477,7 @@ export default function CareCompanionApp() {
         void flushCloudStateSave();
       }
     }
-  }, [showToast]);
+  }, [cloudRole, showToast]);
 
   const refreshCloudFamily = useCallback(async () => {
     const res = await fetch('/api/v1/family/state', {
@@ -445,10 +500,10 @@ export default function CareCompanionApp() {
     cloudReadyRef.current = false;
     cloudDirtyRef.current = false;
     skipNextCloudSaveRef.current = true;
+    lastSavedCloudJsonRef.current = '';
     setCloudSession(null);
-    setCloudSyncStatus('idle');
     restoreLocalDemoState();
-    showToast('已登出家庭雲端帳號。');
+    showToast('已登出帳號。');
   }, [restoreLocalDemoState, showToast]);
 
   const getCurrentDemoSnapshot = useCallback((): CloudFamilyStatePayload => ({
@@ -485,8 +540,26 @@ export default function CareCompanionApp() {
             cache: 'no-store',
           });
           if (!meRes.ok || cancelled) return;
-          const meData = (await meRes.json()) as { authenticated?: boolean };
+          const meData = (await meRes.json()) as {
+            authenticated?: boolean;
+            user?: CloudFamilyBundle['user'];
+          };
           if (!meData.authenticated || cancelled) return;
+
+          if (meData.user?.role === 'PHARMACY_PARTNER') {
+            if (!cancelled) {
+              applyCloudBundle({
+                user: meData.user,
+                family: null,
+                members: [],
+                state: null,
+                version: 0,
+                updatedAt: new Date().toISOString(),
+                updatedByName: meData.user.displayName,
+              });
+            }
+            return;
+          }
 
           const stateRes = await fetch('/api/v1/family/state', {
             credentials: 'same-origin',
@@ -546,10 +619,10 @@ export default function CareCompanionApp() {
     elderMode,
   ]);
 
-  // Debounced sync to care-companion-health-db when authenticated
+  // Debounced sync to care-companion-health-db ONLY when family data actually changes
   useEffect(() => {
-    if (!hydrated || !cloudSession) return;
-    latestCloudPayloadRef.current = {
+    if (!hydrated || !cloudUserId || cloudRole === 'PHARMACY_PARTNER') return;
+    const nextPayload: CloudFamilyStatePayload = {
       carees,
       observations,
       visits,
@@ -559,11 +632,13 @@ export default function CareCompanionApp() {
       activeCareeId,
       elderMode,
     };
+    latestCloudPayloadRef.current = nextPayload;
     if (skipNextCloudSaveRef.current) {
       skipNextCloudSaveRef.current = false;
       return;
     }
     if (!cloudReadyRef.current) return;
+    if (JSON.stringify(nextPayload) === lastSavedCloudJsonRef.current) return;
 
     const timer = window.setTimeout(() => {
       void flushCloudStateSave();
@@ -571,7 +646,8 @@ export default function CareCompanionApp() {
     return () => window.clearTimeout(timer);
   }, [
     hydrated,
-    cloudSession,
+    cloudUserId,
+    cloudRole,
     carees,
     observations,
     visits,
@@ -702,20 +778,31 @@ export default function CareCompanionApp() {
   }, [isOffline, offlineQueue.length, hydrated, flushOfflineQueue]);
 
   const cloudCaregivers: CaregiverMember[] = cloudSession
-    ? cloudSession.members.map((m) => ({
-        userId: m.userId,
-        displayName: m.displayName,
-        realName: m.displayName,
-        relationLabel:
-          m.role === 'PRIMARY_CAREGIVER'
-            ? '主照顧者'
-            : m.role === 'SELF_CAREE'
-              ? '就醫本人'
-              : m.role === 'GRANDPARENT_CO_CAREGIVER'
-                ? '長輩協作'
-                : '共同照顧者',
-        role: m.role,
-      }))
+    ? cloudSession.user.role === 'PHARMACY_PARTNER'
+      ? [
+          {
+            userId: cloudSession.user.userId,
+            displayName: cloudSession.user.displayName,
+            realName: cloudSession.user.displayName,
+            relationLabel: '合作藥師',
+            role: 'PHARMACY_PARTNER',
+            linkedPharmacyId: cloudSession.user.linkedPharmacyId ?? 'ph-daan-01',
+          },
+        ]
+      : cloudSession.members.map((m) => ({
+          userId: m.userId,
+          displayName: m.displayName,
+          realName: m.displayName,
+          relationLabel:
+            m.role === 'PRIMARY_CAREGIVER'
+              ? '主照顧者'
+              : m.role === 'SELF_CAREE'
+                ? '就醫本人'
+                : m.role === 'GRANDPARENT_CO_CAREGIVER'
+                  ? '長輩協作'
+                  : '共同照顧者',
+          role: m.role,
+        }))
     : [];
 
   const allCaregivers: CaregiverMember[] = cloudSession
@@ -761,10 +848,10 @@ export default function CareCompanionApp() {
     (c) => c.ownerUserId === currentUser.userId
   );
 
-  const isPharmacyPartner =
-    !cloudSession &&
-    (activePersona.portalRole === 'PHARMACY_PARTNER' ||
-      currentUser.role === 'PHARMACY_PARTNER');
+  const isPharmacyPartner = cloudSession
+    ? cloudSession.user.role === 'PHARMACY_PARTNER'
+    : activePersona.portalRole === 'PHARMACY_PARTNER' ||
+      currentUser.role === 'PHARMACY_PARTNER';
 
   const handleApplyPersona = (persona: TestPersona) => {
     setActivePersonaId(persona.personaId);
@@ -1845,12 +1932,15 @@ export default function CareCompanionApp() {
         open={showCloudAccountSheet}
         onClose={() => setShowCloudAccountSheet(false)}
         session={cloudSession}
-        syncStatus={cloudSyncStatus}
         elderMode={elderMode}
         getCurrentDemoSnapshot={getCurrentDemoSnapshot}
         onAuthenticated={(bundle) => {
           applyCloudBundle(bundle);
-          showToast(`已登入家庭帳號「${bundle.user.displayName}」，雲端同步已啟用！`);
+          showToast(
+            bundle.user.role === 'PHARMACY_PARTNER'
+              ? `已登入合作藥局帳號「${bundle.user.displayName}」`
+              : `已登入家庭帳號「${bundle.user.displayName}」`
+          );
         }}
         onRefreshCloud={refreshCloudFamily}
         onLogout={handleLogoutCloud}
@@ -1963,37 +2053,55 @@ export default function CareCompanionApp() {
             </>
           )}
 
-          {/* 3. Account Switcher Section */}
-          <div className="space-y-2 pt-2 border-t border-[#EFE6DD]">
-            <label className="block text-sm font-bold text-[#2B2D42] break-words whitespace-normal">
-              切換操作帳號（目前：{activePersona.name}）
-            </label>
-            <select
-              value={currentUserId}
-              onChange={(e) => handleSwitchCurrentUser(e.target.value)}
-              className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] px-3.5 min-h-[46px] text-sm font-medium text-[#2B2D42]"
+          {/* 3. Account Switcher / Cloud Account Section */}
+          {cloudSession ? (
+            <AccessibleButton
+              type="button"
+              variant="blue"
+              fullWidth
+              elderMode={elderMode}
+              onClick={() => {
+                setShowAppSettingsSheet(false);
+                setShowCloudAccountSheet(true);
+              }}
             >
-              {allCaregivers.map((m) => (
-                <option key={m.userId} value={m.userId}>
-                  {m.displayName}
-                </option>
-              ))}
-            </select>
-          </div>
+              <Cloud className="h-4 w-4 shrink-0" />
+              <span>管理雲端帳號（{cloudSession.user.displayName}）</span>
+            </AccessibleButton>
+          ) : (
+            <>
+              <div className="space-y-2 pt-2 border-t border-[#EFE6DD]">
+                <label className="block text-sm font-bold text-[#2B2D42] break-words whitespace-normal">
+                  切換操作帳號（目前：{activePersona.name}）
+                </label>
+                <select
+                  value={currentUserId}
+                  onChange={(e) => handleSwitchCurrentUser(e.target.value)}
+                  className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] px-3.5 min-h-[46px] text-sm font-medium text-[#2B2D42]"
+                >
+                  {allCaregivers.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.displayName}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <AccessibleButton
-            type="button"
-            variant="orange"
-            fullWidth
-            elderMode={elderMode}
-            onClick={() => {
-              setShowAppSettingsSheet(false);
-              setShowPersonaSheet(true);
-            }}
-          >
-            <Users className="h-4 w-4 shrink-0" />
-            <span>切換帳號與新增使用者</span>
-          </AccessibleButton>
+              <AccessibleButton
+                type="button"
+                variant="orange"
+                fullWidth
+                elderMode={elderMode}
+                onClick={() => {
+                  setShowAppSettingsSheet(false);
+                  setShowPersonaSheet(true);
+                }}
+              >
+                <Users className="h-4 w-4 shrink-0" />
+                <span>切換帳號與新增使用者</span>
+              </AccessibleButton>
+            </>
+          )}
 
           {!isPharmacyPartner && (
             <AccessibleButton
@@ -2012,13 +2120,15 @@ export default function CareCompanionApp() {
             </AccessibleButton>
           )}
 
-          <button
-            type="button"
-            onClick={handleResetDemo}
-            className="w-full text-sm font-semibold text-[#6B7280] hover:text-[#2B2D42] py-2 underline min-h-[44px]"
-          >
-            還原預設資料
-          </button>
+          {!cloudSession && (
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              className="w-full text-sm font-semibold text-[#6B7280] hover:text-[#2B2D42] py-2 underline min-h-[44px]"
+            >
+              還原預設資料
+            </button>
+          )}
         </div>
       </AccessibleBottomSheet>
     </>
@@ -2044,7 +2154,11 @@ export default function CareCompanionApp() {
             )
           );
         }}
-        onOpenPersonaSheet={() => setShowPersonaSheet(true)}
+        onOpenPersonaSheet={() =>
+          cloudSession
+            ? setShowCloudAccountSheet(true)
+            : setShowPersonaSheet(true)
+        }
         onOpenSettingsSheet={() => setShowAppSettingsSheet(true)}
         onKnowledgeMutated={() => setKnowledgeRevision((n) => n + 1)}
       >
@@ -2165,12 +2279,12 @@ export default function CareCompanionApp() {
               onClick={() => setShowCloudAccountSheet(true)}
               aria-label={
                 cloudSession
-                  ? `雲端同步中：${cloudSession.user.displayName}（點擊管理家庭帳號）`
+                  ? `管理雲端帳號：${cloudSession.user.displayName}`
                   : '登入家庭帳號啟用雲端同步'
               }
               title={
                 cloudSession
-                  ? `雲端同步中：${cloudSession.user.displayName}`
+                  ? `雲端帳號：${cloudSession.user.displayName}`
                   : '點擊登入家庭帳號啟用雲端同步'
               }
               className={`inline-flex items-center justify-center rounded-xl min-h-[44px] min-w-[40px] sm:min-w-[44px] shrink-0 transition-colors active:scale-95 ${

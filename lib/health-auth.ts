@@ -10,14 +10,17 @@ export type FamilyMemberRole =
   | 'GRANDPARENT_CO_CAREGIVER'
   | 'SELF_CAREE';
 
+export type AccountRole = FamilyMemberRole | 'PHARMACY_PARTNER';
+
 export interface AuthenticatedSession {
   userId: string;
   email: string;
   displayName: string;
-  familyId: string;
-  familyName: string;
-  familyInviteCode: string;
-  role: FamilyMemberRole;
+  familyId: string | null;
+  familyName: string | null;
+  familyInviteCode: string | null;
+  role: AccountRole;
+  linkedPharmacyId: string | null;
   expiresAt: string;
   tokenHash: string;
 }
@@ -178,10 +181,11 @@ interface SessionLookupRow {
   user_id: string;
   email: string;
   display_name: string;
-  family_id: string;
-  family_name: string;
-  invite_code: string;
-  role: FamilyMemberRole;
+  family_id: string | null;
+  family_name: string | null;
+  invite_code: string | null;
+  role: AccountRole;
+  linked_pharmacy_id: string | null;
   expires_at: string;
 }
 
@@ -204,10 +208,11 @@ export async function getAuthenticatedSession(
          f.name AS family_name,
          f.invite_code,
          u.role,
+         u.linked_pharmacy_id,
          s.expires_at
        FROM sessions s
        INNER JOIN users u ON u.user_id = s.user_id
-       INNER JOIN families f ON f.family_id = s.family_id
+       LEFT JOIN families f ON f.family_id = s.family_id
        WHERE s.token_hash = ?`
     )
     .bind(tokenHash)
@@ -230,6 +235,7 @@ export async function getAuthenticatedSession(
     familyName: row.family_name,
     familyInviteCode: row.invite_code,
     role: row.role,
+    linkedPharmacyId: row.linked_pharmacy_id,
     expiresAt: row.expires_at,
     tokenHash: row.token_hash,
   };

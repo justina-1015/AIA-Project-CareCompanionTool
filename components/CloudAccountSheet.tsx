@@ -24,11 +24,11 @@ import type {
   CloudFamilyInfo,
   CloudUserInfo,
 } from '@/lib/health-db';
-import type { FamilyMemberRole } from '@/lib/health-auth';
+import type { AccountRole, FamilyMemberRole } from '@/lib/health-auth';
 
 export interface ActiveCloudSession {
   user: CloudUserInfo;
-  family: CloudFamilyInfo;
+  family: CloudFamilyInfo | null;
   members: CloudFamilyMember[];
   version: number;
   updatedAt: string;
@@ -39,7 +39,6 @@ interface CloudAccountSheetProps {
   open: boolean;
   onClose: () => void;
   session: ActiveCloudSession | null;
-  syncStatus: 'idle' | 'saving' | 'saved' | 'error';
   elderMode: boolean;
   getCurrentDemoSnapshot: () => CloudFamilyStatePayload;
   onAuthenticated: (bundle: CloudFamilyBundle) => void;
@@ -47,18 +46,23 @@ interface CloudAccountSheetProps {
   onLogout: () => Promise<void>;
 }
 
-const ROLE_LABELS: Record<FamilyMemberRole, string> = {
+const ROLE_LABELS: Record<AccountRole, string> = {
   PRIMARY_CAREGIVER: '主照顧者',
   CO_CAREGIVER: '共同照顧者',
   GRANDPARENT_CO_CAREGIVER: '長輩協作',
   SELF_CAREE: '就醫本人',
+  PHARMACY_PARTNER: '合作藥師',
+};
+
+const STORE_LABELS: Record<string, string> = {
+  'ph-daan-01': '安康鄰里社區藥局（大安仁愛店）',
+  'ph-daan-02': '仁愛康健社區藥局（大安信義店）',
 };
 
 export default function CloudAccountSheet({
   open,
   onClose,
   session,
-  syncStatus,
   elderMode,
   getCurrentDemoSnapshot,
   onAuthenticated,
@@ -100,17 +104,17 @@ export default function CloudAccountSheet({
         authenticated?: boolean;
         error?: string;
       };
-      if (!res.ok || !data.authenticated || !data.user || !data.family || !data.state) {
+      if (!res.ok || !data.authenticated || !data.user) {
         setError(data.error || '登入失敗，請確認帳號與密碼。');
         return;
       }
       setPassword('');
       onAuthenticated({
         user: data.user,
-        family: data.family,
+        family: data.family ?? null,
         members: data.members ?? [],
-        state: data.state,
-        version: data.version ?? 1,
+        state: data.state ?? null,
+        version: data.version ?? 0,
         updatedAt: data.updatedAt ?? new Date().toISOString(),
         updatedByName: data.updatedByName ?? data.user.displayName,
       });
@@ -175,7 +179,7 @@ export default function CloudAccountSheet({
   };
 
   const handleCopyInviteCode = async () => {
-    if (!session) return;
+    if (!session?.family) return;
     try {
       await navigator.clipboard.writeText(session.family.inviteCode);
       setCopiedCode(true);
@@ -208,22 +212,25 @@ export default function CloudAccountSheet({
     }
   };
 
-  const syncLabel =
-    syncStatus === 'saving'
-      ? '同步儲存中…'
-      : syncStatus === 'error'
-        ? '同步失敗，請稍後重試'
-        : '已同步至雲端';
+  const isPartnerSession = session?.user.role === 'PHARMACY_PARTNER';
 
   return (
     <AccessibleBottomSheet
       open={open}
       onClose={onClose}
-      title={session ? '家庭雲端帳號與跨裝置同步' : '登入家庭帳號（雲端同步）'}
+      title={
+        isPartnerSession
+          ? '合作藥局雲端帳號'
+          : session
+            ? '家庭雲端帳號'
+            : '登入帳號（雲端同步）'
+      }
       subtitle={
-        session
-          ? '健康資料獨立保存，與合作藥局資料完全隔離'
-          : '登入或註冊家庭帳號，即可跨裝置即時同步家人照護紀錄'
+        isPartnerSession
+          ? '僅存取本店營運資料，與家庭健康資料完全隔離'
+          : session
+            ? '健康資料獨立保存，與合作藥局資料完全隔離'
+            : '登入或註冊帳號，即可跨裝置同步家人照護紀錄'
       }
     >
       <div className="space-y-4">
@@ -235,92 +242,102 @@ export default function CloudAccountSheet({
 
         {session ? (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-[#BBE5DF] bg-[#EBF8F6] p-4 space-y-2">
-              <div className="min-w-0">
-                <p className="text-base font-extrabold text-[#1F7A6F] flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{session.user.displayName}</span>
-                </p>
-                <p className="text-xs text-[#2B2D42]/80 mt-0.5 truncate">
-                  {session.user.email} · {ROLE_LABELS[session.user.role]}
-                </p>
-              </div>
-              <p className="text-xs font-semibold text-[#1F7A6F]">
-                {syncLabel} · 最後更新：{session.updatedByName}（
-                {new Date(session.updatedAt).toLocaleString('zh-TW')}）
+            <div className="rounded-2xl border border-[#BBE5DF] bg-[#EBF8F6] p-4 space-y-1.5">
+              <p className="text-base font-extrabold text-[#1F7A6F] flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                <span className="truncate">{session.user.displayName}</span>
               </p>
+              <p className="text-xs text-[#2B2D42]/80 truncate">
+                {session.user.email} · {ROLE_LABELS[session.user.role]}
+              </p>
+              {isPartnerSession && (
+                <p className="text-xs font-semibold text-[#1F7A6F]">
+                  {STORE_LABELS[session.user.linkedPharmacyId ?? 'ph-daan-01'] ??
+                    '合作社區藥局'}
+                </p>
+              )}
             </div>
 
-            <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFFFF] p-4 space-y-2.5">
-              <p className="text-sm font-bold text-[#2B2D42]">
-                家庭：{session.family.name}
-              </p>
-              <p className="text-xs text-[#6B7280] leading-relaxed">
-                將以下「家庭邀請碼」傳給家人，他們在另一台手機註冊帳號並選擇「加入現有家庭」即可同步看診紀錄、慢箋與日常觀察：
-              </p>
-              <div className="flex items-center gap-2">
-                <code className="flex-1 rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] px-3 py-2.5 text-center font-mono text-base font-extrabold tracking-widest text-[#2B2D42]">
-                  {session.family.inviteCode}
-                </code>
-                <button
+            {!isPartnerSession && session.family && (
+              <>
+                <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFFFF] p-4 space-y-2.5">
+                  <p className="text-sm font-bold text-[#2B2D42]">
+                    家庭：{session.family.name}
+                  </p>
+                  <p className="text-xs text-[#6B7280] leading-relaxed">
+                    將以下「家庭邀請碼」傳給家人，他們在另一台手機註冊帳號並選擇「加入現有家庭」即可同步看診紀錄、慢箋與日常觀察：
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] px-3 py-2.5 text-center font-mono text-base font-extrabold tracking-widest text-[#2B2D42]">
+                      {session.family.inviteCode}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyInviteCode()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A9D8F] bg-[#EBF8F6] px-3.5 min-h-[44px] text-xs font-bold text-[#1F7A6F] shrink-0"
+                    >
+                      {copiedCode ? (
+                        <>
+                          <Check className="h-4 w-4" />
+                          <span>已複製</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4" />
+                          <span>複製</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFFFF] p-4 space-y-2">
+                  <p className="text-sm font-bold text-[#2B2D42] flex items-center gap-1.5">
+                    <Users className="h-4 w-4 text-[#E07A38]" />
+                    <span>已連結家庭成員（{session.members.length} 位）</span>
+                  </p>
+                  <ul className="divide-y divide-[#EFE6DD]">
+                    {session.members.map((m) => (
+                      <li
+                        key={m.userId}
+                        className="py-2 flex items-center justify-between text-sm"
+                      >
+                        <span className="font-semibold text-[#2B2D42]">
+                          {m.displayName}
+                          {m.userId === session.user.userId ? '（目前登入）' : ''}
+                        </span>
+                        <span className="text-xs font-bold text-[#6B7280]">
+                          {ROLE_LABELS[m.role]}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </>
+            )}
+
+            <div
+              className={`grid grid-cols-1 ${
+                isPartnerSession ? '' : 'sm:grid-cols-2'
+              } gap-2.5`}
+            >
+              {!isPartnerSession && (
+                <AccessibleButton
                   type="button"
-                  onClick={() => void handleCopyInviteCode()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A9D8F] bg-[#EBF8F6] px-3.5 min-h-[44px] text-xs font-bold text-[#1F7A6F] shrink-0"
+                  variant="blue"
+                  fullWidth
+                  elderMode={elderMode}
+                  disabled={refreshing}
+                  onClick={() => void handleRefresh()}
                 >
-                  {copiedCode ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      <span>已複製</span>
-                    </>
+                  {refreshing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <>
-                      <Copy className="h-4 w-4" />
-                      <span>複製</span>
-                    </>
+                    <RefreshCw className="h-4 w-4" />
                   )}
-                </button>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFFFF] p-4 space-y-2">
-              <p className="text-sm font-bold text-[#2B2D42] flex items-center gap-1.5">
-                <Users className="h-4 w-4 text-[#E07A38]" />
-                <span>已連結家庭成員（{session.members.length} 位）</span>
-              </p>
-              <ul className="divide-y divide-[#EFE6DD]">
-                {session.members.map((m) => (
-                  <li
-                    key={m.userId}
-                    className="py-2 flex items-center justify-between text-sm"
-                  >
-                    <span className="font-semibold text-[#2B2D42]">
-                      {m.displayName}
-                      {m.userId === session.user.userId ? '（目前登入）' : ''}
-                    </span>
-                    <span className="text-xs font-bold text-[#6B7280]">
-                      {ROLE_LABELS[m.role]}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <AccessibleButton
-                type="button"
-                variant="blue"
-                fullWidth
-                elderMode={elderMode}
-                disabled={refreshing}
-                onClick={() => void handleRefresh()}
-              >
-                {refreshing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4" />
-                )}
-                <span>立即重新整理雲端資料</span>
-              </AccessibleButton>
+                  <span>重新整理家庭資料</span>
+                </AccessibleButton>
+              )}
 
               <AccessibleButton
                 type="button"

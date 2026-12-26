@@ -101,6 +101,17 @@ html.elder-mode {
   font-variant-numeric: tabular-nums;
 }
 
+/* Prevent Tailwind base img reset from breaking Leaflet map tiles */
+.leaflet-container img {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-container {
+  font-family: "Plus Jakarta Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  z-index: 0;
+}
+
 /* Safe area helper for mobile bottom app bar */
 .pb-safe {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px);
