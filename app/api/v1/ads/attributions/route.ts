@@ -6,7 +6,10 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { pharmacyId } = body as { pharmacyId?: string };
+    const { pharmacyId, ownerUserId } = body as {
+      pharmacyId?: string;
+      ownerUserId?: string;
+    };
 
     if (!pharmacyId || typeof pharmacyId !== 'string') {
       return NextResponse.json(
@@ -15,7 +18,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const attribution = createPharmacyAttribution(pharmacyId);
+    const attribution = await createPharmacyAttribution(pharmacyId, ownerUserId);
     return NextResponse.json({ attribution });
   } catch (err) {
     const message =

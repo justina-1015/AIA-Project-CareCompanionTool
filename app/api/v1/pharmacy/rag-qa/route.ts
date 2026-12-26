@@ -137,7 +137,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const retrieved = retrieveRelevantKnowledge(question, {
+    const retrieved = await retrieveRelevantKnowledge(question, {
       pharmacyId: body.pharmacyId,
       district: body.district,
       topK: 5,

@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import type {
   AgeGroup,
   ClaimedAttribution,
@@ -9,225 +10,275 @@ import type {
 
 /**
  * 嚴格資料隔離（PRD 6 & 8）：
- * 此模組代表獨立的「General Profile & Commerce/Ad DB」，
- * 僅保存 2 間合作示範藥局資訊、經《藥事法》合規審核之非處方用品、
+ * 此模組對應獨立的 Cloudflare D1 資料庫「care-companion-commerce-db」（env.COMMERCE_DB），
+ * 僅保存合作藥局資訊、經《藥事法》合規審核之非處方用品、
  * 去識別化導流事件與優惠碼核銷帳務。
  * 絕對禁止接觸任何 Sensitive Health DB（病史、過敏、病歷、慢箋藥品內容）。
  */
 
-function createInitialPartnerPharmacies(): PharmacyPartner[] {
-  return [
-    {
-      pharmacyId: 'ph-daan-01',
-      name: '安康鄰里社區藥局（大安仁愛店）',
-      district: '台北市大安區',
-      address: '台北市大安區仁愛路四段 112 巷 18 號',
-      businessHours: '週一至週六 08:30 – 21:30',
-      phone: '02-2708-4512',
-      imageUrl: '/images/pharmacy_daan_storefront.jpg',
-      adDisclosureLabel: '合作推薦',
-      services: [
-        'CHRONIC_RX_RESERVATION',
-        'ACCESSIBLE_ENTRANCE',
-        'ELDER_CARE_SUPPLIES',
-      ],
-      targetAgeGroups: ['SENIOR_65_PLUS', 'ADULT_18_64'],
-      complianceApproved: true,
-      offerHeadline: '大字體分藥盒折價 50 元',
-      mapCoords: { x: 52, y: 45, landmark: '仁愛圓環旁（駐店：秀秀藥師）' },
-      promotedNonRxProducts: [
-        {
-          productId: 'prod-pill-02',
-          title: '七日四時段大字體分藥盒（附防誤開卡榫）',
-          category: 'ELDER_CARE',
-          priceNote: '大字體分藥盒折價 50 元',
-          isPrescriptionDrug: false,
-        },
-        {
-          productId: 'prod-slipper-03',
-          title: '長者防滑室內拖（加寬減震防跌設計）',
-          category: 'ELDER_CARE',
-          priceNote: '長者防滑室內拖折價 60 元',
-          isPrescriptionDrug: false,
-        },
-        {
-          productId: 'prod-bp-01',
-          title: '上臂式大字體語音血壓計（居家健康監測）',
-          category: 'HOME_HEALTH',
-          priceNote: '門市合作價 $1,680',
-          isPrescriptionDrug: false,
-        },
-      ],
-    },
-    {
-      pharmacyId: 'ph-daan-02',
-      name: '仁愛康健社區藥局（大安信義店）',
-      district: '台北市大安區',
-      address: '台北市大安區信義路四段 235 號 1 樓',
-      businessHours: '每日 09:00 – 22:00',
-      phone: '02-2705-8821',
-      imageUrl: '/images/pharmacy_family_care_counter.jpg',
-      adDisclosureLabel: '合作推薦',
-      services: [
-        'CHRONIC_RX_RESERVATION',
-        'ELDER_CARE_SUPPLIES',
-        'ACCESSIBLE_ENTRANCE',
-      ],
-      targetAgeGroups: ['SENIOR_65_PLUS', 'ADULT_18_64', 'CHILD_0_12'],
-      complianceApproved: true,
-      offerHeadline: '浴室防滑墊折價 80 元',
-      mapCoords: { x: 56, y: 52, landmark: '信義安和站旁' },
-      promotedNonRxProducts: [
-        {
-          productId: 'prod-bath-01',
-          title: '高吸力長者浴室防滑墊（防霉快乾款）',
-          category: 'ELDER_CARE',
-          priceNote: '浴室防滑墊折價 80 元',
-          isPrescriptionDrug: false,
-        },
-        {
-          productId: 'prod-slipper-04',
-          title: '長者防滑室內拖（透氣防跌護足款）',
-          category: 'ELDER_CARE',
-          priceNote: '長者防滑室內拖折價 60 元',
-          isPrescriptionDrug: false,
-        },
-      ],
-    },
-  ];
+interface PharmacyRow {
+  pharmacy_id: string;
+  name: string;
+  district: string;
+  address: string;
+  business_hours: string;
+  phone: string;
+  image_url: string;
+  ad_disclosure_label: string;
+  services_json: string;
+  target_age_groups_json: string;
+  compliance_approved: number;
+  offer_headline: string;
+  map_coords_json: string;
+  promoted_products_json: string;
+  impressions: number;
+  clicks: number;
+  redemptions: number;
+  updated_at: string;
 }
 
-interface CommerceState {
-  pharmacies: PharmacyPartner[];
-  attributions: Map<string, ClaimedAttribution>;
-  impressions: Map<string, number>;
-  clicks: Map<string, number>;
-  redemptions: Map<string, number>;
+interface AttributionRow {
+  coupon_code: string;
+  attribution_id: string;
+  owner_user_id: string | null;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  offer_headline: string;
+  claimed_at: string;
+  expires_at: string;
+  status: 'ACTIVE' | 'REDEEMED' | 'EXPIRED';
+  redeemed_at: string | null;
 }
 
-const globalForCommerce = globalThis as unknown as {
-  __careCompanionCommerceV14?: CommerceState;
-};
-
-function getCommerceState(): CommerceState {
-  if (!globalForCommerce.__careCompanionCommerceV14) {
-    const impressions = new Map<string, number>([
-      ['ph-daan-01', 186],
-      ['ph-daan-02', 142],
-    ]);
-    const clicks = new Map<string, number>([
-      ['ph-daan-01', 22],
-      ['ph-daan-02', 17],
-    ]);
-    const redemptions = new Map<string, number>([
-      ['ph-daan-01', 8],
-      ['ph-daan-02', 5],
-    ]);
-
-    const attributions = new Map<string, ClaimedAttribution>();
-    attributions.set('CARE-DAAN-8821', {
-      attributionId: 'attr-seed-001',
-      ownerUserId: 'cg-yating',
-      pharmacyId: 'ph-daan-01',
-      pharmacyName: '安康鄰里社區藥局（大安仁愛店）',
-      couponCode: 'CARE-DAAN-8821',
-      offerHeadline: '大字體分藥盒折價 50 元',
-      claimedAt: new Date(Date.now() - 3 * 3600000).toISOString(),
-      expiresAt: new Date(Date.now() + 14 * 86400000).toISOString(),
-      status: 'ACTIVE',
-      redeemedAt: null,
-    });
-    attributions.set('CARE-DAAN-6108', {
-      attributionId: 'attr-seed-hist-001',
-      ownerUserId: 'cg-yating',
-      pharmacyId: 'ph-daan-01',
-      pharmacyName: '安康鄰里社區藥局（大安仁愛店）',
-      couponCode: 'CARE-DAAN-6108',
-      offerHeadline: '長者防滑室內拖折價 60 元',
-      claimedAt: new Date(Date.now() - 48 * 3600000).toISOString(),
-      expiresAt: new Date(Date.now() + 12 * 86400000).toISOString(),
-      status: 'REDEEMED',
-      redeemedAt: new Date(Date.now() - 20 * 3600000).toISOString(),
-    });
-    attributions.set('CARE-RENA-5201', {
-      attributionId: 'attr-seed-002',
-      pharmacyId: 'ph-daan-02',
-      pharmacyName: '仁愛康健社區藥局（大安信義店）',
-      couponCode: 'CARE-RENA-5201',
-      offerHeadline: '浴室防滑墊折價 80 元',
-      claimedAt: new Date(Date.now() - 12 * 3600000).toISOString(),
-      expiresAt: new Date(Date.now() + 14 * 86400000).toISOString(),
-      status: 'ACTIVE',
-      redeemedAt: null,
-    });
-
-    globalForCommerce.__careCompanionCommerceV14 = {
-      pharmacies: createInitialPartnerPharmacies(),
-      attributions,
-      impressions,
-      clicks,
-      redemptions,
-    };
+function getCommerceDb(): D1Database {
+  if (!env.COMMERCE_DB) {
+    throw new Error('D1 binding COMMERCE_DB is not configured.');
   }
-  return globalForCommerce.__careCompanionCommerceV14;
+  return env.COMMERCE_DB;
 }
+
+function parseJson<T>(raw: string, fallback: T): T {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function mapPharmacyRow(row: PharmacyRow): PharmacyPartner {
+  return {
+    pharmacyId: row.pharmacy_id,
+    name: row.name,
+    district: row.district,
+    address: row.address,
+    businessHours: row.business_hours,
+    phone: row.phone,
+    imageUrl: row.image_url,
+    adDisclosureLabel: row.ad_disclosure_label as PharmacyPartner['adDisclosureLabel'],
+    services: parseJson<PharmacyPartner['services']>(row.services_json, []),
+    targetAgeGroups: parseJson<AgeGroup[]>(row.target_age_groups_json, []),
+    complianceApproved: true,
+    offerHeadline: row.offer_headline,
+    mapCoords: parseJson<PharmacyPartner['mapCoords']>(row.map_coords_json, undefined),
+    promotedNonRxProducts: parseJson<NonRxProduct[]>(row.promoted_products_json, []),
+  };
+}
+
+function mapAttributionRow(row: AttributionRow): ClaimedAttribution {
+  return {
+    attributionId: row.attribution_id,
+    ...(row.owner_user_id ? { ownerUserId: row.owner_user_id } : {}),
+    pharmacyId: row.pharmacy_id,
+    pharmacyName: row.pharmacy_name,
+    couponCode: row.coupon_code,
+    offerHeadline: row.offer_headline,
+    claimedAt: row.claimed_at,
+    expiresAt: row.expires_at,
+    status: row.status,
+    redeemedAt: row.redeemed_at,
+  };
+}
+
+function generateFourDigitCode(): number {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return 1000 + (buf[0] % 9000);
+}
+
+/**
+ * 靜態示範藥局清單（僅供離線單元測試 lib/seed-data.test.ts 使用，執行期一律讀寫 D1）
+ */
+const STATIC_SEED_PHARMACIES: PharmacyPartner[] = [
+  {
+    pharmacyId: 'ph-daan-01',
+    name: '安康鄰里社區藥局（大安仁愛店）',
+    district: '台北市大安區',
+    address: '台北市大安區仁愛路四段 112 巷 18 號',
+    businessHours: '週一至週六 08:30 – 21:30',
+    phone: '02-2708-4512',
+    imageUrl: '/images/pharmacy_daan_storefront.jpg',
+    adDisclosureLabel: '合作推薦',
+    services: [
+      'CHRONIC_RX_RESERVATION',
+      'ACCESSIBLE_ENTRANCE',
+      'ELDER_CARE_SUPPLIES',
+    ],
+    targetAgeGroups: ['SENIOR_65_PLUS', 'ADULT_18_64'],
+    complianceApproved: true,
+    offerHeadline: '大字體分藥盒折價 50 元',
+    mapCoords: { x: 52, y: 45, landmark: '仁愛圓環旁（駐店：秀秀藥師）' },
+    promotedNonRxProducts: [
+      {
+        productId: 'prod-pill-02',
+        title: '七日四時段大字體分藥盒（附防誤開卡榫）',
+        category: 'ELDER_CARE',
+        priceNote: '大字體分藥盒折價 50 元',
+        isPrescriptionDrug: false,
+      },
+      {
+        productId: 'prod-slipper-03',
+        title: '長者防滑室內拖（加寬減震防跌設計）',
+        category: 'ELDER_CARE',
+        priceNote: '長者防滑室內拖折價 60 元',
+        isPrescriptionDrug: false,
+      },
+      {
+        productId: 'prod-bp-01',
+        title: '上臂式大字體語音血壓計（居家健康監測）',
+        category: 'HOME_HEALTH',
+        priceNote: '門市合作價 $1,680',
+        isPrescriptionDrug: false,
+      },
+    ],
+  },
+  {
+    pharmacyId: 'ph-daan-02',
+    name: '仁愛康健社區藥局（大安信義店）',
+    district: '台北市大安區',
+    address: '台北市大安區信義路四段 235 號 1 樓',
+    businessHours: '每日 09:00 – 22:00',
+    phone: '02-2705-8821',
+    imageUrl: '/images/pharmacy_family_care_counter.jpg',
+    adDisclosureLabel: '合作推薦',
+    services: [
+      'CHRONIC_RX_RESERVATION',
+      'ELDER_CARE_SUPPLIES',
+      'ACCESSIBLE_ENTRANCE',
+    ],
+    targetAgeGroups: ['SENIOR_65_PLUS', 'ADULT_18_64', 'CHILD_0_12'],
+    complianceApproved: true,
+    offerHeadline: '浴室防滑墊折價 80 元',
+    mapCoords: { x: 56, y: 52, landmark: '信義安和站旁' },
+    promotedNonRxProducts: [
+      {
+        productId: 'prod-bath-01',
+        title: '高吸力長者浴室防滑墊（防霉快乾款）',
+        category: 'ELDER_CARE',
+        priceNote: '浴室防滑墊折價 80 元',
+        isPrescriptionDrug: false,
+      },
+      {
+        productId: 'prod-slipper-04',
+        title: '長者防滑室內拖（透氣防跌護足款）',
+        category: 'ELDER_CARE',
+        priceNote: '長者防滑室內拖折價 60 元',
+        isPrescriptionDrug: false,
+      },
+    ],
+  },
+];
 
 export function getAllPartnerPharmacies(): PharmacyPartner[] {
-  return getCommerceState().pharmacies;
+  return STATIC_SEED_PHARMACIES;
 }
 
-export function getPharmacyById(pharmacyId: string): PharmacyPartner | undefined {
-  return getCommerceState().pharmacies.find((p) => p.pharmacyId === pharmacyId);
+export async function listPartnerPharmaciesFromDb(): Promise<PharmacyPartner[]> {
+  const db = getCommerceDb();
+  const { results } = await db
+    .prepare('SELECT * FROM pharmacies ORDER BY pharmacy_id ASC')
+    .all<PharmacyRow>();
+  return results.map(mapPharmacyRow);
+}
+
+export async function getPharmacyById(
+  pharmacyId: string
+): Promise<PharmacyPartner | undefined> {
+  const db = getCommerceDb();
+  const row = await db
+    .prepare('SELECT * FROM pharmacies WHERE pharmacy_id = ?')
+    .bind(pharmacyId)
+    .first<PharmacyRow>();
+  return row ? mapPharmacyRow(row) : undefined;
 }
 
 /**
  * 藥局端於知識庫上架最新合規非處方用品或優惠資訊時，
- * 即時同步更新合作藥局推薦卡片，確保消費者端卡片與 RAG 問答保持一致。
+ * 同步寫入 D1 合作藥局推薦卡片，確保消費者端卡片與 RAG 問答保持一致。
  */
-export function syncUploadedItemToPharmacyCard(params: {
+export async function syncUploadedItemToPharmacyCard(params: {
   pharmacyId: string;
   productTitle?: string;
   priceNote?: string;
   productCategory?: NonRxProduct['category'];
   newOfferHeadline?: string;
   newBusinessHours?: string;
-}): void {
-  const state = getCommerceState();
-  const partner = state.pharmacies.find((p) => p.pharmacyId === params.pharmacyId);
-  if (!partner) return;
+}): Promise<void> {
+  const db = getCommerceDb();
+  const row = await db
+    .prepare('SELECT * FROM pharmacies WHERE pharmacy_id = ?')
+    .bind(params.pharmacyId)
+    .first<PharmacyRow>();
+  if (!row) return;
 
+  let products = parseJson<NonRxProduct[]>(row.promoted_products_json, []);
   if (params.productTitle) {
     const newProduct: NonRxProduct = {
-      productId: `prod-new-${Date.now()}`,
+      productId: `prod-new-${crypto.randomUUID().slice(0, 8)}`,
       title: `【新上架】${params.productTitle}`,
       category: params.productCategory ?? 'HOME_HEALTH',
       priceNote: params.priceNote?.trim() || '門市最新推薦',
       isPrescriptionDrug: false,
     };
-    partner.promotedNonRxProducts = [
-      newProduct,
-      ...partner.promotedNonRxProducts.slice(0, 4),
-    ];
+    products = [newProduct, ...products.slice(0, 4)];
   }
 
-  if (params.newOfferHeadline) {
-    partner.offerHeadline = params.newOfferHeadline;
-  }
+  const nextOfferHeadline = params.newOfferHeadline ?? row.offer_headline;
+  const nextBusinessHours = params.newBusinessHours ?? row.business_hours;
 
-  if (params.newBusinessHours) {
-    partner.businessHours = params.newBusinessHours;
-  }
+  await db
+    .prepare(
+      `UPDATE pharmacies
+       SET promoted_products_json = ?,
+           offer_headline = ?,
+           business_hours = ?,
+           updated_at = ?
+       WHERE pharmacy_id = ?`
+    )
+    .bind(
+      JSON.stringify(products),
+      nextOfferHeadline,
+      nextBusinessHours,
+      new Date().toISOString(),
+      params.pharmacyId
+    )
+    .run();
 }
 
-export function queryCompliantPharmacies(params: {
+export async function queryCompliantPharmacies(params: {
   district?: string;
   ageGroup?: AgeGroup;
   gender?: Gender;
-}): PharmacyPartner[] {
-  const state = getCommerceState();
+}): Promise<PharmacyPartner[]> {
+  const db = getCommerceDb();
   const normalizedDistrict = params.district?.trim();
 
-  let list = state.pharmacies.filter((p) => p.complianceApproved);
+  const { results } = await db
+    .prepare(
+      'SELECT * FROM pharmacies WHERE compliance_approved = 1 ORDER BY pharmacy_id ASC'
+    )
+    .all<PharmacyRow>();
+
+  let list = results.map(mapPharmacyRow);
   if (normalizedDistrict && normalizedDistrict !== '全部行政區') {
     const exact = list.filter((p) => p.district === normalizedDistrict);
     if (exact.length > 0) {
@@ -243,54 +294,100 @@ export function queryCompliantPharmacies(params: {
     });
   }
 
-  // Record de-identified impressions
-  for (const p of list) {
-    state.impressions.set(p.pharmacyId, (state.impressions.get(p.pharmacyId) ?? 0) + 1);
+  if (list.length > 0) {
+    const now = new Date().toISOString();
+    await db.batch(
+      list.map((p) =>
+        db
+          .prepare(
+            'UPDATE pharmacies SET impressions = impressions + 1, updated_at = ? WHERE pharmacy_id = ?'
+          )
+          .bind(now, p.pharmacyId)
+      )
+    );
   }
 
   return list;
 }
 
-export function createPharmacyAttribution(pharmacyId: string): ClaimedAttribution {
-  const state = getCommerceState();
-  const partner = state.pharmacies.find((p) => p.pharmacyId === pharmacyId);
-  if (!partner) {
+export async function createPharmacyAttribution(
+  pharmacyId: string,
+  ownerUserId?: string
+): Promise<ClaimedAttribution> {
+  const db = getCommerceDb();
+  const partnerRow = await db
+    .prepare('SELECT * FROM pharmacies WHERE pharmacy_id = ?')
+    .bind(pharmacyId)
+    .first<PharmacyRow>();
+  if (!partnerRow) {
     throw new Error('找不到指定的合作藥局');
   }
 
   const prefix = pharmacyId === 'ph-daan-01' ? 'DAAN' : 'RENA';
-  let randomDigits = Math.floor(1000 + Math.random() * 9000);
-  let couponCode = `CARE-${prefix}-${randomDigits}`;
-  let attempts = 0;
-  while (state.attributions.has(couponCode) && attempts < 20) {
-    randomDigits = Math.floor(1000 + Math.random() * 9000);
-    couponCode = `CARE-${prefix}-${randomDigits}`;
-    attempts += 1;
-  }
   const now = new Date();
-  const expires = new Date(now.getTime() + 14 * 86400000);
+  const claimedAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + 14 * 86400000).toISOString();
+  const normalizedOwner = ownerUserId?.trim() || null;
 
-  const attribution: ClaimedAttribution = {
-    attributionId: `attr-${Date.now()}-${randomDigits}`,
-    pharmacyId: partner.pharmacyId,
-    pharmacyName: partner.name,
-    couponCode,
-    offerHeadline: partner.offerHeadline,
-    claimedAt: now.toISOString(),
-    expiresAt: expires.toISOString(),
-    status: 'ACTIVE',
-    redeemedAt: null,
-  };
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const digits = generateFourDigitCode();
+    const couponCode = `CARE-${prefix}-${digits}`;
+    const attributionId = `attr-${crypto.randomUUID().slice(0, 12)}`;
 
-  state.attributions.set(couponCode, attribution);
-  state.clicks.set(pharmacyId, (state.clicks.get(pharmacyId) ?? 0) + 1);
-  return attribution;
+    try {
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO coupon_attributions (
+              coupon_code, attribution_id, owner_user_id, pharmacy_id, pharmacy_name,
+              offer_headline, claimed_at, expires_at, status, redeemed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', NULL)`
+          )
+          .bind(
+            couponCode,
+            attributionId,
+            normalizedOwner,
+            partnerRow.pharmacy_id,
+            partnerRow.name,
+            partnerRow.offer_headline,
+            claimedAt,
+            expiresAt
+          ),
+        db
+          .prepare(
+            'UPDATE pharmacies SET clicks = clicks + 1, updated_at = ? WHERE pharmacy_id = ?'
+          )
+          .bind(claimedAt, partnerRow.pharmacy_id),
+      ]);
+
+      return {
+        attributionId,
+        ...(normalizedOwner ? { ownerUserId: normalizedOwner } : {}),
+        pharmacyId: partnerRow.pharmacy_id,
+        pharmacyName: partnerRow.name,
+        couponCode,
+        offerHeadline: partnerRow.offer_headline,
+        claimedAt,
+        expiresAt,
+        status: 'ACTIVE',
+        redeemedAt: null,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('UNIQUE') || msg.includes('PRIMARY KEY')) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw new Error('優惠碼產生衝突次數過多，請稍後再試。');
 }
 
-export function redeemPharmacyCoupon(
+export async function redeemPharmacyCoupon(
   couponCode: string,
   pharmacyId?: string
-):
+): Promise<
   | { ok: true; attribution: ClaimedAttribution }
   | {
       ok: false;
@@ -300,34 +397,76 @@ export function redeemPharmacyCoupon(
         | 'CODE_ALREADY_REDEEMED'
         | 'PHARMACY_MISMATCH';
       message: string;
-    } {
-  const state = getCommerceState();
+    }
+> {
+  const db = getCommerceDb();
   const normalized = couponCode.trim().toUpperCase();
-  const record = state.attributions.get(normalized);
+  const scopedPharmacyId = pharmacyId?.trim() || null;
+  const nowIso = new Date().toISOString();
 
-  if (!record) {
+  // 原子條件更新：避免併發重複核銷或跨店核銷
+  const redeemedRow = await db
+    .prepare(
+      `UPDATE coupon_attributions
+       SET status = 'REDEEMED', redeemed_at = ?
+       WHERE coupon_code = ?
+         AND status = 'ACTIVE'
+         AND (? IS NULL OR pharmacy_id = ?)
+         AND expires_at >= ?
+       RETURNING *`
+    )
+    .bind(nowIso, normalized, scopedPharmacyId, scopedPharmacyId, nowIso)
+    .first<AttributionRow>();
+
+  if (redeemedRow) {
+    await db
+      .prepare(
+        'UPDATE pharmacies SET redemptions = redemptions + 1, updated_at = ? WHERE pharmacy_id = ?'
+      )
+      .bind(nowIso, redeemedRow.pharmacy_id)
+      .run();
+
+    return { ok: true, attribution: mapAttributionRow(redeemedRow) };
+  }
+
+  const existing = await db
+    .prepare('SELECT * FROM coupon_attributions WHERE coupon_code = ?')
+    .bind(normalized)
+    .first<AttributionRow>();
+
+  if (!existing) {
     return {
       ok: false,
       errorCode: 'CODE_INVALID',
       message: '查無此專屬優惠碼，請確認掃描條碼或輸入字元是否正確。',
     };
   }
-  if (pharmacyId && record.pharmacyId !== pharmacyId) {
+  if (scopedPharmacyId && existing.pharmacy_id !== scopedPharmacyId) {
     return {
       ok: false,
       errorCode: 'PHARMACY_MISMATCH',
       message: '非本店優惠碼',
     };
   }
-  if (record.status === 'REDEEMED') {
+  if (existing.status === 'REDEEMED') {
+    const redeemedAtLabel = existing.redeemed_at
+      ? new Date(existing.redeemed_at).toLocaleString('zh-TW')
+      : '先前';
     return {
       ok: false,
       errorCode: 'CODE_ALREADY_REDEEMED',
-      message: `此優惠碼已於 ${new Date(record.redeemedAt!).toLocaleString('zh-TW')} 核銷完成，不可重複使用。`,
+      message: `此優惠碼已於 ${redeemedAtLabel} 核銷完成，不可重複使用。`,
     };
   }
-  if (new Date(record.expiresAt).getTime() < Date.now()) {
-    record.status = 'EXPIRED';
+  if (new Date(existing.expires_at).getTime() < Date.now()) {
+    if (existing.status !== 'EXPIRED') {
+      await db
+        .prepare(
+          "UPDATE coupon_attributions SET status = 'EXPIRED' WHERE coupon_code = ? AND status = 'ACTIVE'"
+        )
+        .bind(normalized)
+        .run();
+    }
     return {
       ok: false,
       errorCode: 'CODE_EXPIRED',
@@ -335,37 +474,53 @@ export function redeemPharmacyCoupon(
     };
   }
 
-  record.status = 'REDEEMED';
-  record.redeemedAt = new Date().toISOString();
-  state.redemptions.set(
-    record.pharmacyId,
-    (state.redemptions.get(record.pharmacyId) ?? 0) + 1
-  );
-
-  return { ok: true, attribution: record };
+  return {
+    ok: false,
+    errorCode: 'CODE_ALREADY_REDEEMED',
+    message: '此優惠碼目前無法重複核銷，請重新整理確認狀態。',
+  };
 }
 
-export function getPharmacyAnalytics(pharmacyId?: string): {
+export async function getPharmacyAnalytics(pharmacyId?: string): Promise<{
   pharmacy: PharmacyPartner | null;
   metrics: PharmacyAnalyticsSummary[];
   recentAttributions: ClaimedAttribution[];
-} {
-  const state = getCommerceState();
-  const scopedPharmacies = pharmacyId
-    ? state.pharmacies.filter((p) => p.pharmacyId === pharmacyId)
-    : state.pharmacies;
+}> {
+  const db = getCommerceDb();
+  const scopedId = pharmacyId?.trim() || null;
 
-  const metrics: PharmacyAnalyticsSummary[] = scopedPharmacies.map((p) => {
-    const impressions = state.impressions.get(p.pharmacyId) ?? 0;
-    const clicksAndClaims = state.clicks.get(p.pharmacyId) ?? 0;
-    const redemptions = state.redemptions.get(p.pharmacyId) ?? 0;
+  const pharmacyResult = scopedId
+    ? await db
+        .prepare('SELECT * FROM pharmacies WHERE pharmacy_id = ?')
+        .bind(scopedId)
+        .all<PharmacyRow>()
+    : await db
+        .prepare('SELECT * FROM pharmacies ORDER BY pharmacy_id ASC')
+        .all<PharmacyRow>();
+
+  const attributionResult = scopedId
+    ? await db
+        .prepare(
+          'SELECT * FROM coupon_attributions WHERE pharmacy_id = ? ORDER BY claimed_at DESC'
+        )
+        .bind(scopedId)
+        .all<AttributionRow>()
+    : await db
+        .prepare('SELECT * FROM coupon_attributions ORDER BY claimed_at DESC')
+        .all<AttributionRow>();
+
+  const metrics: PharmacyAnalyticsSummary[] = pharmacyResult.results.map((row) => {
+    const impressions = row.impressions;
+    const clicksAndClaims = row.clicks;
+    const redemptions = row.redemptions;
     const conversionRatePercent =
       clicksAndClaims > 0
         ? Math.round((redemptions / clicksAndClaims) * 1000) / 10
         : 0;
+
     return {
-      pharmacyId: p.pharmacyId,
-      pharmacyName: p.name,
+      pharmacyId: row.pharmacy_id,
+      pharmacyName: row.name,
       impressions,
       clicksAndClaims,
       redemptions,
@@ -373,18 +528,14 @@ export function getPharmacyAnalytics(pharmacyId?: string): {
     };
   });
 
-  const allAttributions = Array.from(state.attributions.values());
-  const scopedAttributions = pharmacyId
-    ? allAttributions.filter((a) => a.pharmacyId === pharmacyId)
-    : allAttributions;
+  const pharmacy =
+    scopedId && pharmacyResult.results[0]
+      ? mapPharmacyRow(pharmacyResult.results[0])
+      : null;
 
   return {
-    pharmacy: pharmacyId
-      ? state.pharmacies.find((p) => p.pharmacyId === pharmacyId) ?? null
-      : null,
+    pharmacy,
     metrics,
-    recentAttributions: scopedAttributions.sort(
-      (a, b) => new Date(b.claimedAt).getTime() - new Date(a.claimedAt).getTime()
-    ),
+    recentAttributions: attributionResult.results.map(mapAttributionRow),
   };
 }

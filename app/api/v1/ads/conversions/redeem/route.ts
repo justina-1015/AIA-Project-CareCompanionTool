@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const pharmacyId = searchParams.get('pharmacyId') ?? undefined;
-  return NextResponse.json(getPharmacyAnalytics(pharmacyId));
+  return NextResponse.json(await getPharmacyAnalytics(pharmacyId));
 }
 
 export async function POST(request: Request) {
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = redeemPharmacyCoupon(couponCode, pharmacyId);
+    const result = await redeemPharmacyCoupon(couponCode, pharmacyId);
     if (!result.ok) {
       return NextResponse.json(
         { errorCode: result.errorCode, error: result.message },
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       attribution: result.attribution,
-      analytics: getPharmacyAnalytics(pharmacyId),
+      analytics: await getPharmacyAnalytics(pharmacyId),
     });
   } catch (err) {
     const message =

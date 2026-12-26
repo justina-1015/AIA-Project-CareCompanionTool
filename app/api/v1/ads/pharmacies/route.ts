@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   const ageGroup = (searchParams.get('ageGroup') as AgeGroup | null) ?? undefined;
   const gender = (searchParams.get('gender') as Gender | null) ?? undefined;
 
-  const pharmacies = queryCompliantPharmacies({ district, ageGroup, gender });
+  const pharmacies = await queryCompliantPharmacies({ district, ageGroup, gender });
 
   return NextResponse.json({
     pharmacies,

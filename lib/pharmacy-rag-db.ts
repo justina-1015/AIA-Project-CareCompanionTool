@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import {
   getPharmacyById,
   syncUploadedItemToPharmacyCard,
@@ -9,7 +10,7 @@ import type {
 } from './types';
 
 /**
- * Pharmacy & Service Knowledge RAG 精簡知識庫（對應 2 間示範合作藥局）
+ * Pharmacy & Service Knowledge RAG 知識庫（Cloudflare D1: env.COMMERCE_DB）
  * 僅收錄營業時間、慢箋預約代領規則、無障礙／親子設施、合法非處方照護用品與平台核銷說明。
  */
 
@@ -36,152 +37,93 @@ const PROHIBITED_RX_AD_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   },
 ];
 
-function createInitialKnowledgeDocs(): PharmacyKnowledgeDoc[] {
-  const baseDate = '2026-11-20T09:00:00+08:00';
-  return [
-    {
-      docId: 'KB-001',
-      pharmacyId: 'ph-daan-01',
-      pharmacyName: '安康鄰里社區藥局（大安仁愛店）',
-      district: '台北市大安區',
-      category: 'BUSINESS_HOURS',
-      title: '安康鄰里社區藥局｜營業時間與無障礙動線',
-      content:
-        '地址：台北市大安區仁愛路四段 112 巷 18 號，電話：02-2708-4512。營業時間為週一至週六 08:30–21:30，週日公休。門市入口設有 1:12 平緩無障礙斜坡與電動感應門，店內提供高背候藥座椅與老花放大鏡，週六上午提供雙藥師快速調劑時段。',
-      keywords: ['安康', '大安區', '營業時間', '週六', '週日', '電話', '無障礙', '輪椅', '斜坡'],
-      updatedAt: baseDate,
-      updatedBy: '秀秀藥師',
-      isNewlyUploaded: false,
-      complianceApproved: true,
-    },
-    {
-      docId: 'KB-002',
-      pharmacyId: 'ph-daan-01',
-      pharmacyName: '安康鄰里社區藥局（大安仁愛店）',
-      district: '台北市大安區',
-      category: 'CHRONIC_RX_RULES',
-      title: '安康鄰里社區藥局｜慢箋預約與家屬代領規則',
-      content:
-        '可於健保慢箋可領藥區間（期滿前 10 日至後 10 日）前 3 天致電 02-2708-4512 預約備藥；現場領藥請攜帶「就醫者健保卡」與「紙本慢性病連續處方箋正本」。家屬代領無須長輩親自到場，憑健保卡與紙本處方箋即可核對領取，平均等待時間約 5 分鐘。',
-      keywords: ['慢箋', '預約', '代領', '健保卡', '處方箋', '10天', '安康', '備藥'],
-      updatedAt: baseDate,
-      updatedBy: '秀秀藥師',
-      isNewlyUploaded: false,
-      complianceApproved: true,
-    },
-    {
-      docId: 'KB-004',
-      pharmacyId: 'ph-daan-01',
-      pharmacyName: '安康鄰里社區藥局（大安仁愛店）',
-      district: '台北市大安區',
-      category: 'NON_RX_PRODUCTS',
-      title: '安康鄰里｜合法非處方居家照護用品（大字體分藥盒折價 50 元、防滑室內拖折價 60 元）',
-      content:
-        '本店駐店秀秀藥師精選合規非處方長者照護用品：1) 七日四時段大字體分藥盒（附防誤開卡榫，憑好家在專屬優惠碼折價 50 元）；2) 長者防滑室內拖（加寬減震防跌設計，憑碼折價 60 元）；3) 上臂式大字體語音血壓計（門市合作價 $1,680，支援國台語語音播報，免費協助校準教學）。以上均為合法一般照護器材與用品，不含處方藥促銷。',
-      priceOrOfferNote: '大字體分藥盒折價 50 元｜長者防滑室內拖折價 60 元',
-      keywords: ['血壓計', '分藥盒', '折價50元', '室內拖', '防滑', '語音', '長者用品', '非處方', '秀秀藥師', '安康'],
-      updatedAt: baseDate,
-      updatedBy: '秀秀藥師',
-      isNewlyUploaded: false,
-      complianceApproved: true,
-    },
-    {
-      docId: 'KB-005',
-      pharmacyId: 'ph-daan-02',
-      pharmacyName: '仁愛康健社區藥局（大安信義店）',
-      district: '台北市大安區',
-      category: 'FACILITIES',
-      title: '仁愛康健社區藥局｜營業時間與長者居家防跌照護用品',
-      content:
-        '地址：台北市大安區信義路四段 235 號 1 樓，電話：02-2705-8821，每日 09:00–22:00 全年無休。店內設有無障礙入口與長者休息座椅，提供合法非處方防跌用品：高吸力長者浴室防滑墊（憑好家在優惠碼折價 80 元）、長者防滑室內拖（憑碼折價 60 元）。',
-      priceOrOfferNote: '浴室防滑墊折價 80 元｜長者防滑室內拖折價 60 元',
-      keywords: ['仁愛康健', '信義店', '浴室防滑墊', '折價80元', '室內拖', '防跌', '無障礙', '週日營業'],
-      updatedAt: baseDate,
-      updatedBy: '仁愛康健藥局團隊',
-      isNewlyUploaded: false,
-      complianceApproved: true,
-    },
-    {
-      docId: 'KB-005B',
-      pharmacyId: 'ph-daan-02',
-      pharmacyName: '仁愛康健社區藥局（大安信義店）',
-      district: '台北市大安區',
-      category: 'CHRONIC_RX_RULES',
-      title: '仁愛康健社區藥局｜夜間與週末慢箋預約領藥說明',
-      content:
-        '本店週一至週日皆營業至晚間 22:00，適合家屬下班或週末幫長輩順路領藥。提前 2 天來電 02-2705-8821 預約備藥，現場憑就醫者健保卡與處方箋正本即可快速核對領取。',
-      priceOrOfferNote: '每日營業至 22:00｜下班週末皆可領藥',
-      keywords: ['仁愛康健', '夜間', '週末', '慢箋', '預約', '大安信義'],
-      updatedAt: baseDate,
-      updatedBy: '仁愛康健藥局團隊',
-      isNewlyUploaded: false,
-      complianceApproved: true,
-    },
-    {
-      docId: 'KB-007',
-      pharmacyId: 'platform-guide',
-      pharmacyName: '好家在 CareCompanion 服務說明',
-      district: '全區適用',
-      category: 'PROMO_AND_GUIDE',
-      title: '優惠碼 QR Code / 條碼核銷規則與好家在領藥協作流程',
-      content:
-        '1) 優惠碼規則：家屬在「藥局與優惠」頁面領取附近合作藥局專屬優惠券後，可自由切換顯示「QR Code」或「條碼（Barcode）」出示給藥局掃描核銷；每組代碼自領取日起 14 天內有效、僅限指定合作藥局單次核銷，且僅適用於非處方照護用品或門市預約服務禮遇，不適用於健保處方藥。2) 隱私保護：合作藥局端僅能掃描優惠碼核銷並查看去識別化統計，完全無法看到任何家庭成員姓名、病史或處方內容。3) 多人領藥協作：任一家庭成員點擊「標記已領藥」後，系統會即時同步全家人並停止本期催領通知，同時以樂觀鎖防止重複領藥。',
-      keywords: ['優惠碼', 'QR Code', '條碼', 'Barcode', '核銷', '效期', '14天', '隱私', '重複領藥', '操作', '怎麼用'],
-      updatedAt: baseDate,
-      updatedBy: '好家在系統營運團隊',
-      isNewlyUploaded: false,
-      complianceApproved: true,
-    },
-  ];
+interface KnowledgeDocRow {
+  doc_id: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  district: string;
+  category: PharmacyKnowledgeCategory;
+  title: string;
+  content: string;
+  price_or_offer_note: string | null;
+  keywords_json: string;
+  updated_at: string;
+  updated_by: string;
+  is_newly_uploaded: number;
+  compliance_approved: number;
 }
 
-interface RagKbState {
-  docs: PharmacyKnowledgeDoc[];
-}
-
-const globalForRag = globalThis as unknown as {
-  __careCompanionRagKbV14?: RagKbState;
-};
-
-function getRagState(): RagKbState {
-  if (!globalForRag.__careCompanionRagKbV14) {
-    globalForRag.__careCompanionRagKbV14 = {
-      docs: createInitialKnowledgeDocs(),
-    };
+function getCommerceDb(): D1Database {
+  if (!env.COMMERCE_DB) {
+    throw new Error('D1 binding COMMERCE_DB is not configured.');
   }
-  return globalForRag.__careCompanionRagKbV14;
+  return env.COMMERCE_DB;
 }
 
-export function listKnowledgeDocs(filters?: {
+function mapDocRow(row: KnowledgeDocRow): PharmacyKnowledgeDoc {
+  let keywords: string[] = [];
+  try {
+    keywords = JSON.parse(row.keywords_json) as string[];
+  } catch {
+    keywords = [];
+  }
+
+  return {
+    docId: row.doc_id,
+    pharmacyId: row.pharmacy_id,
+    pharmacyName: row.pharmacy_name,
+    district: row.district,
+    category: row.category,
+    title: row.title,
+    content: row.content,
+    ...(row.price_or_offer_note ? { priceOrOfferNote: row.price_or_offer_note } : {}),
+    keywords,
+    updatedAt: row.updated_at,
+    updatedBy: row.updated_by,
+    isNewlyUploaded: row.is_newly_uploaded === 1,
+    complianceApproved: true,
+  };
+}
+
+export async function listKnowledgeDocs(filters?: {
   pharmacyId?: string;
   category?: PharmacyKnowledgeCategory;
   includePlatformGuide?: boolean;
-}): PharmacyKnowledgeDoc[] {
-  const { docs } = getRagState();
+}): Promise<PharmacyKnowledgeDoc[]> {
+  const db = getCommerceDb();
   const includeGuide = filters?.includePlatformGuide ?? true;
-  return docs
-    .filter((doc) => {
-      if (filters?.pharmacyId && filters.pharmacyId !== 'ALL') {
-        const isOwn = doc.pharmacyId === filters.pharmacyId;
-        const isGuide = includeGuide && doc.pharmacyId === 'platform-guide';
-        if (!isOwn && !isGuide) {
-          return false;
-        }
-      }
-      if (filters?.category && doc.category !== filters.category) {
-        return false;
-      }
-      return true;
-    })
-    .sort((a, b) => {
-      if (a.isNewlyUploaded !== b.isNewlyUploaded) {
-        return a.isNewlyUploaded ? -1 : 1;
-      }
-      return b.updatedAt.localeCompare(a.updatedAt);
-    });
+  const conditions: string[] = [];
+  const bindings: unknown[] = [];
+
+  if (filters?.pharmacyId && filters.pharmacyId !== 'ALL') {
+    if (includeGuide) {
+      conditions.push("(pharmacy_id = ? OR pharmacy_id = 'platform-guide')");
+    } else {
+      conditions.push('pharmacy_id = ?');
+    }
+    bindings.push(filters.pharmacyId);
+  }
+  if (filters?.category) {
+    conditions.push('category = ?');
+    bindings.push(filters.category);
+  }
+
+  const whereSql =
+    conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const stmt = db.prepare(
+    `SELECT * FROM pharmacy_knowledge_docs
+     ${whereSql}
+     ORDER BY is_newly_uploaded DESC, updated_at DESC`
+  );
+  const { results } = await (bindings.length > 0
+    ? stmt.bind(...bindings)
+    : stmt
+  ).all<KnowledgeDocRow>();
+
+  return results.map(mapDocRow);
 }
 
-export function addKnowledgeDoc(input: {
+export async function addKnowledgeDoc(input: {
   pharmacyId: string;
   category: PharmacyKnowledgeCategory;
   title: string;
@@ -191,9 +133,10 @@ export function addKnowledgeDoc(input: {
   updatedBy: string;
   syncToRecommendationCard?: boolean;
   productCategory?: NonRxProduct['category'];
-}):
+}): Promise<
   | { ok: true; doc: PharmacyKnowledgeDoc }
-  | { ok: false; error: string } {
+  | { ok: false; error: string }
+> {
   const title = input.title.trim();
   const content = input.content.trim();
   const priceOrOfferNote = input.priceOrOfferNote?.trim() || undefined;
@@ -212,13 +155,11 @@ export function addKnowledgeDoc(input: {
     }
   }
 
-  const partner = getPharmacyById(input.pharmacyId);
+  const partner = await getPharmacyById(input.pharmacyId);
   const pharmacyName = partner?.name ?? '安康鄰里社區藥局（大安仁愛店）';
   const district = partner?.district ?? '台北市大安區';
-
-  const state = getRagState();
-  const newSeq = state.docs.length + 1;
-  const docId = `KB-NEW-${String(newSeq).padStart(3, '0')}`;
+  const docId = `KB-NEW-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const updatedAt = new Date().toISOString();
 
   const autoKeywords = [
     ...new Set(
@@ -232,6 +173,30 @@ export function addKnowledgeDoc(input: {
     ),
   ];
 
+  const db = getCommerceDb();
+  await db
+    .prepare(
+      `INSERT INTO pharmacy_knowledge_docs (
+        doc_id, pharmacy_id, pharmacy_name, district, category,
+        title, content, price_or_offer_note, keywords_json,
+        updated_at, updated_by, is_newly_uploaded, compliance_approved
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)`
+    )
+    .bind(
+      docId,
+      input.pharmacyId,
+      pharmacyName,
+      district,
+      input.category,
+      title,
+      content,
+      priceOrOfferNote ?? null,
+      JSON.stringify(autoKeywords),
+      updatedAt,
+      input.updatedBy
+    )
+    .run();
+
   const doc: PharmacyKnowledgeDoc = {
     docId,
     pharmacyId: input.pharmacyId,
@@ -240,32 +205,29 @@ export function addKnowledgeDoc(input: {
     category: input.category,
     title,
     content,
-    priceOrOfferNote,
+    ...(priceOrOfferNote ? { priceOrOfferNote } : {}),
     keywords: autoKeywords,
-    updatedAt: new Date().toISOString(),
+    updatedAt,
     updatedBy: input.updatedBy,
     isNewlyUploaded: true,
     complianceApproved: true,
   };
 
-  state.docs = [doc, ...state.docs];
-
-  // 同步更新合作藥局推薦卡片，讓消費者端與 RAG 對話即時看到最新上架內容
   if (input.syncToRecommendationCard !== false && partner) {
     if (input.category === 'NON_RX_PRODUCTS') {
-      syncUploadedItemToPharmacyCard({
+      await syncUploadedItemToPharmacyCard({
         pharmacyId: partner.pharmacyId,
         productTitle: title,
         priceNote: priceOrOfferNote || '最新上架推薦',
         productCategory: input.productCategory ?? 'ELDER_CARE',
       });
     } else if (input.category === 'PROMO_AND_GUIDE' && priceOrOfferNote) {
-      syncUploadedItemToPharmacyCard({
+      await syncUploadedItemToPharmacyCard({
         pharmacyId: partner.pharmacyId,
         newOfferHeadline: `${title}・${priceOrOfferNote}`,
       });
     } else if (input.category === 'BUSINESS_HOURS' && priceOrOfferNote) {
-      syncUploadedItemToPharmacyCard({
+      await syncUploadedItemToPharmacyCard({
         pharmacyId: partner.pharmacyId,
         newBusinessHours: priceOrOfferNote,
       });
@@ -275,13 +237,23 @@ export function addKnowledgeDoc(input: {
   return { ok: true, doc };
 }
 
-export function deleteKnowledgeDoc(docId: string, pharmacyId?: string): boolean {
-  const state = getRagState();
-  const target = state.docs.find((d) => d.docId === docId);
-  if (!target || !target.isNewlyUploaded) return false;
-  if (pharmacyId && target.pharmacyId !== pharmacyId) return false;
-  state.docs = state.docs.filter((d) => d.docId !== docId);
-  return true;
+export async function deleteKnowledgeDoc(
+  docId: string,
+  pharmacyId?: string
+): Promise<boolean> {
+  const db = getCommerceDb();
+  const scopedPharmacyId = pharmacyId?.trim() || null;
+  const result = await db
+    .prepare(
+      `DELETE FROM pharmacy_knowledge_docs
+       WHERE doc_id = ?
+         AND is_newly_uploaded = 1
+         AND (? IS NULL OR pharmacy_id = ?)`
+    )
+    .bind(docId, scopedPharmacyId, scopedPharmacyId)
+    .run();
+
+  return (result.meta.changes ?? 0) > 0;
 }
 
 /**
@@ -313,7 +285,7 @@ function extractTokens(text: string): string[] {
   return Array.from(tokens);
 }
 
-export function retrieveRelevantKnowledge(
+export async function retrieveRelevantKnowledge(
   query: string,
   options?: {
     pharmacyId?: string;
@@ -321,20 +293,15 @@ export function retrieveRelevantKnowledge(
     topK?: number;
     strictPharmacyScope?: boolean;
   }
-): Array<{ doc: PharmacyKnowledgeDoc; score: number }> {
-  const { docs } = getRagState();
+): Promise<Array<{ doc: PharmacyKnowledgeDoc; score: number }>> {
+  const candidateDocs = await listKnowledgeDocs(
+    options?.strictPharmacyScope && options?.pharmacyId
+      ? { pharmacyId: options.pharmacyId, includePlatformGuide: true }
+      : undefined
+  );
   const topK = options?.topK ?? 5;
   const queryLower = query.toLowerCase();
   const queryTokens = extractTokens(query);
-
-  const candidateDocs =
-    options?.strictPharmacyScope && options?.pharmacyId
-      ? docs.filter(
-          (doc) =>
-            doc.pharmacyId === options.pharmacyId ||
-            doc.pharmacyId === 'platform-guide'
-        )
-      : docs;
 
   const scored = candidateDocs.map((doc) => {
     const titleLower = doc.title.toLowerCase();

@@ -19,6 +19,10 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
+      COMMERCE_DB: bindings.d1({
+        id: "edad703f-3c3b-44ac-a8eb-056fd4efd114",
+        name: "care-companion-commerce-db",
+      }),
     },
   }),
 });

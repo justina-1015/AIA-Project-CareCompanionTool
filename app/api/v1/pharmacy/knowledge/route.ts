@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   const category =
     categoryParam && VALID_CATEGORIES.has(categoryParam) ? categoryParam : undefined;
 
-  const docs = listKnowledgeDocs({ pharmacyId, category, includePlatformGuide });
+  const docs = await listKnowledgeDocs({ pharmacyId, category, includePlatformGuide });
   return NextResponse.json({ docs });
 }
 
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     }
 
     const scopedPharmacyId = body.pharmacyId || 'ph-daan-01';
-    const result = addKnowledgeDoc({
+    const result = await addKnowledgeDoc({
       pharmacyId: scopedPharmacyId,
       category: body.category,
       title: body.title ?? '',
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       doc: result.doc,
-      docs: listKnowledgeDocs({ pharmacyId: scopedPharmacyId, includePlatformGuide: false }),
+      docs: await listKnowledgeDocs({ pharmacyId: scopedPharmacyId, includePlatformGuide: false }),
     });
   } catch (err) {
     const message =
@@ -85,7 +85,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: '缺少 docId 參數。' }, { status: 400 });
   }
 
-  const deleted = deleteKnowledgeDoc(docId, pharmacyId);
+  const deleted = await deleteKnowledgeDoc(docId, pharmacyId);
   if (!deleted) {
     return NextResponse.json(
       { error: '僅能刪除所屬藥局自行最新上架的自訂條目。' },
@@ -95,6 +95,6 @@ export async function DELETE(request: Request) {
 
   return NextResponse.json({
     deletedDocId: docId,
-    docs: listKnowledgeDocs({ pharmacyId, includePlatformGuide: false }),
+    docs: await listKnowledgeDocs({ pharmacyId, includePlatformGuide: false }),
   });
 }
