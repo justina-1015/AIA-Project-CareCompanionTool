@@ -51,6 +51,71 @@ export function sortPharmaciesByAddress(
     .sort((a, b) => a.meters - b.meters);
 }
 
+interface DisplayPinLayout {
+  pharmacy: PharmacyPartner;
+  meters: number;
+  walkMinutes: number;
+  displayCoords: { x: number; y: number };
+  labelPlacement: 'top' | 'bottom';
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+/**
+ * 僅供模擬地圖視覺呈現：保留 estimateDistanceMeters 的真實距離數值，
+ * 同時拉開與住家／相鄰藥局的螢幕座標距離並交錯標籤位置，避免手機版標籤重疊或遮蔽縮放鈕。
+ */
+function computeDisplayPinLayouts(
+  homeCoords: { x: number; y: number },
+  rankedPharmacies: PharmacyWithDistance[]
+): DisplayPinLayout[] {
+  const placed = rankedPharmacies.map((entry, idx) => {
+    const dx = entry.coords.x - homeCoords.x;
+    const dy = entry.coords.y - homeCoords.y;
+    const dist = Math.hypot(dx, dy);
+
+    let x = entry.coords.x;
+    let y = entry.coords.y;
+
+    // 距離住家過近時，沿原方向適度推開以便清楚顯示連線與圖示
+    if (dist < 22) {
+      const angle = dist > 0.5 ? Math.atan2(dy, dx) : idx % 2 === 0 ? -Math.PI / 3 : Math.PI / 3;
+      const targetRadius = 24;
+      x = homeCoords.x + Math.cos(angle) * targetRadius;
+      y = homeCoords.y + Math.sin(angle) * targetRadius;
+    }
+
+    return {
+      ...entry,
+      displayCoords: {
+        x: clamp(x, 24, 62),
+        y: clamp(y, 26, 74),
+      },
+      labelPlacement: (dy <= 0 ? 'top' : 'bottom') as 'top' | 'bottom',
+    };
+  });
+
+  // 檢查彼此仍過近的藥局圖示，依垂直順序上下錯開標籤與圖示位置
+  const byY = [...placed].sort((a, b) => a.displayCoords.y - b.displayCoords.y);
+  for (let i = 1; i < byY.length; i++) {
+    const prev = byY[i - 1];
+    const curr = byY[i];
+    const horizGap = Math.abs(curr.displayCoords.x - prev.displayCoords.x);
+    const vertGap = curr.displayCoords.y - prev.displayCoords.y;
+    if (horizGap < 38 && vertGap < 34) {
+      const midY = (prev.displayCoords.y + curr.displayCoords.y) / 2;
+      prev.displayCoords.y = clamp(Math.min(prev.displayCoords.y, midY - 22), 25, 40);
+      curr.displayCoords.y = clamp(Math.max(curr.displayCoords.y, midY + 22), 62, 74);
+      prev.labelPlacement = 'top';
+      curr.labelPlacement = 'bottom';
+    }
+  }
+
+  return placed;
+}
+
 export default function SimulatedPharmacyMap({
   careeNickname,
   careeAddress,
@@ -67,10 +132,15 @@ export default function SimulatedPharmacyMap({
     careeAddress,
     careeDistrict
   );
+  const pinLayouts = computeDisplayPinLayouts(homeCoords, rankedPharmacies);
   const activeEntry =
     rankedPharmacies.find(
       (item) => item.pharmacy.pharmacyId === selectedPharmacyId
     ) ?? rankedPharmacies[0] ?? null;
+  const activeLayout =
+    pinLayouts.find(
+      (item) => item.pharmacy.pharmacyId === activeEntry?.pharmacy.pharmacyId
+    ) ?? pinLayouts[0] ?? null;
 
   return (
     <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFFFF] overflow-hidden shadow-[0_2px_10px_rgba(43,45,66,0.05)]">
@@ -175,7 +245,7 @@ export default function SimulatedPharmacyMap({
             </span>
 
             {/* Connection Line from Home to Selected Pharmacy */}
-            {activeEntry && (
+            {activeLayout && (
               <svg
                 aria-hidden="true"
                 className="absolute inset-0 w-full h-full pointer-events-none"
@@ -185,8 +255,8 @@ export default function SimulatedPharmacyMap({
                 <line
                   x1={homeCoords.x}
                   y1={homeCoords.y}
-                  x2={activeEntry.coords.x}
-                  y2={activeEntry.coords.y}
+                  x2={activeLayout.displayCoords.x}
+                  y2={activeLayout.displayCoords.y}
                   stroke="#2A9D8F"
                   strokeWidth="0.7"
                   strokeDasharray="1.8 1.4"
@@ -197,18 +267,18 @@ export default function SimulatedPharmacyMap({
             {/* Caree Home Pin */}
             <div
               style={{ left: `${homeCoords.x}%`, top: `${homeCoords.y}%` }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none flex flex-col items-center"
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none"
             >
               <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[#2B2D42] text-white shadow-md ring-4 ring-[#2B2D42]/20">
                 <Home className="h-4 w-4" />
               </span>
-              <span className="mt-0.5 rounded-md bg-[#2B2D42] px-1.5 py-0.5 text-[10px] font-bold text-white shadow whitespace-nowrap">
+              <span className="absolute left-1/2 top-full mt-1 -translate-x-1/2 rounded-md bg-[#2B2D42] px-1.5 py-0.5 text-[10px] font-bold text-white shadow whitespace-nowrap">
                 {careeNickname}的家
               </span>
             </div>
 
             {/* Clickable Partner Pharmacy Pins */}
-            {rankedPharmacies.map(({ pharmacy, meters, walkMinutes, coords }) => {
+            {pinLayouts.map(({ pharmacy, meters, walkMinutes, displayCoords, labelPlacement }) => {
               const isSelected = activeEntry?.pharmacy.pharmacyId === pharmacy.pharmacyId;
               const shortName = pharmacy.name.split('（')[0];
 
@@ -217,23 +287,13 @@ export default function SimulatedPharmacyMap({
                   key={pharmacy.pharmacyId}
                   type="button"
                   onClick={() => onSelectPharmacy(pharmacy.pharmacyId)}
-                  style={{ left: `${coords.x}%`, top: `${coords.y}%` }}
+                  style={{ left: `${displayCoords.x}%`, top: `${displayCoords.y}%` }}
                   aria-pressed={isSelected}
                   aria-label={`選擇 ${pharmacy.name}，距離約 ${meters} 公尺`}
-                  className={`absolute -translate-x-1/2 -translate-y-full transition-all focus-visible:outline-2 focus-visible:outline-[#2A9D8F] flex flex-col items-center group ${
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 transition-all focus-visible:outline-2 focus-visible:outline-[#2A9D8F] group ${
                     isSelected ? 'z-30 scale-110' : 'z-20 hover:scale-105'
                   }`}
                 >
-                  <span
-                    className={`mb-0.5 rounded-lg px-2 py-0.5 text-[10px] font-extrabold shadow-sm border whitespace-nowrap transition-colors ${
-                      isSelected
-                        ? 'bg-[#2A9D8F] text-white border-[#1F7A6F]'
-                        : 'bg-[#FFFFFF]/95 text-[#2B2D42] border-[#EFE6DD] group-hover:bg-[#EBF8F6]'
-                    }`}
-                  >
-                    {shortName} ·{' '}
-                    {meters >= 1000 ? `${(meters / 1000).toFixed(1)}km` : `${meters}m`}
-                  </span>
                   <span
                     className={`h-8 w-8 rounded-full flex items-center justify-center shadow-md border-2 transition-colors ${
                       isSelected
@@ -242,6 +302,18 @@ export default function SimulatedPharmacyMap({
                     }`}
                   >
                     <Store className="h-4 w-4" />
+                  </span>
+                  <span
+                    className={`absolute left-1/2 -translate-x-1/2 rounded-lg px-2 py-0.5 text-[10px] font-extrabold shadow-sm border whitespace-nowrap transition-colors ${
+                      labelPlacement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                    } ${
+                      isSelected
+                        ? 'bg-[#2A9D8F] text-white border-[#1F7A6F]'
+                        : 'bg-[#FFFFFF]/95 text-[#2B2D42] border-[#EFE6DD] group-hover:bg-[#EBF8F6]'
+                    }`}
+                  >
+                    {shortName} ·{' '}
+                    {meters >= 1000 ? `${(meters / 1000).toFixed(1)}km` : `${meters}m`}
                   </span>
                   {isSelected && (
                     <span className="sr-only">

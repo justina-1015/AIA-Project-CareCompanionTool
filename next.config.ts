@@ -46,6 +46,11 @@ export default function nextConfig(phase: string): NextConfig {
           ignored: /.*/,
         };
       }
+      config.module.rules.push({
+        test: /\.md$/,
+        resourceQuery: /raw/,
+        type: 'asset/source',
+      });
       return config;
     },
   };
