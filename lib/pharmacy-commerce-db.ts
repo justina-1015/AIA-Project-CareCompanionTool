@@ -99,10 +99,23 @@ function mapAttributionRow(row: AttributionRow): ClaimedAttribution {
   };
 }
 
-function generateFourDigitCode(): number {
-  const buf = new Uint32Array(1);
+export class PharmacyNotFoundError extends Error {
+  constructor(message = '找不到指定的合作藥局') {
+    super(message);
+    this.name = 'PharmacyNotFoundError';
+  }
+}
+
+const COUPON_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function generateCouponSuffix(length = 6): string {
+  const buf = new Uint8Array(length);
   crypto.getRandomValues(buf);
-  return 1000 + (buf[0] % 9000);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += COUPON_ALPHABET[buf[i] % COUPON_ALPHABET.length];
+  }
+  return out;
 }
 
 /**
@@ -195,7 +208,7 @@ export function getAllPartnerPharmacies(): PharmacyPartner[] {
 export async function listPartnerPharmaciesFromDb(): Promise<PharmacyPartner[]> {
   const db = getCommerceDb();
   const { results } = await db
-    .prepare('SELECT * FROM pharmacies ORDER BY pharmacy_id ASC')
+    .prepare('SELECT * FROM pharmacies WHERE compliance_approved = 1 ORDER BY pharmacy_id ASC')
     .all<PharmacyRow>();
   return results.map(mapPharmacyRow);
 }
@@ -205,7 +218,7 @@ export async function getPharmacyById(
 ): Promise<PharmacyPartner | undefined> {
   const db = getCommerceDb();
   const row = await db
-    .prepare('SELECT * FROM pharmacies WHERE pharmacy_id = ?')
+    .prepare('SELECT * FROM pharmacies WHERE pharmacy_id = ? AND compliance_approved = 1')
     .bind(pharmacyId)
     .first<PharmacyRow>();
   return row ? mapPharmacyRow(row) : undefined;
@@ -319,8 +332,8 @@ export async function createPharmacyAttribution(
     .prepare('SELECT * FROM pharmacies WHERE pharmacy_id = ?')
     .bind(pharmacyId)
     .first<PharmacyRow>();
-  if (!partnerRow) {
-    throw new Error('找不到指定的合作藥局');
+  if (!partnerRow || partnerRow.compliance_approved !== 1) {
+    throw new PharmacyNotFoundError();
   }
 
   const prefixMap: Record<string, string> = {
@@ -346,11 +359,14 @@ export async function createPharmacyAttribution(
   const now = new Date();
   const claimedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + 14 * 86400000).toISOString();
-  const normalizedOwner = ownerUserId?.trim() || null;
+  const normalizedOwner =
+    typeof ownerUserId === 'string' && ownerUserId.trim()
+      ? ownerUserId.trim()
+      : null;
 
   for (let attempt = 0; attempt < 20; attempt++) {
-    const digits = generateFourDigitCode();
-    const couponCode = `CARE-${prefix}-${digits}`;
+    const suffix = generateCouponSuffix(6);
+    const couponCode = `CARE-${prefix}-${suffix}`;
     const attributionId = `attr-${crypto.randomUUID().slice(0, 12)}`;
 
     try {
@@ -420,7 +436,10 @@ export async function redeemPharmacyCoupon(
 > {
   const db = getCommerceDb();
   const normalized = couponCode.trim().toUpperCase();
-  const scopedPharmacyId = pharmacyId?.trim() || null;
+  const scopedPharmacyId =
+    typeof pharmacyId === 'string' && pharmacyId.trim()
+      ? pharmacyId.trim()
+      : null;
   const nowIso = new Date().toISOString();
 
   // 原子條件更新：避免併發重複核銷或跨店核銷

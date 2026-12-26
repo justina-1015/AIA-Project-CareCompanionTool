@@ -1,28 +1,60 @@
-import { NextResponse } from 'next/server';
-import { createPharmacyAttribution } from '@/lib/pharmacy-commerce-db';
+import { jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import {
+  getAuthenticatedSession,
+  isSameOriginRequest,
+} from '@/lib/health-auth';
+import {
+  PharmacyNotFoundError,
+  createPharmacyAttribution,
+} from '@/lib/pharmacy-commerce-db';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
+  }
+
+  const session = await getAuthenticatedSession(request);
+  if (!session) {
+    return jsonNoStore(
+      { error: '請先登入家庭帳號後再領取優惠券。' },
+      { status: 401 }
+    );
+  }
+  if (session.role === 'PHARMACY_PARTNER') {
+    return jsonNoStore(
+      { error: '合作藥局帳號不可領取消費者優惠券。' },
+      { status: 403 }
+    );
+  }
+
+  const parsed = await parseJsonObject(request);
+  if (!parsed.ok) return parsed.response;
+
+  const pharmacyId = parsed.data.pharmacyId;
+  if (typeof pharmacyId !== 'string' || !pharmacyId.trim()) {
+    return jsonNoStore(
+      { error: '請指定合作藥局識別碼。' },
+      { status: 400 }
+    );
+  }
+
   try {
-    const body = await request.json();
-    const { pharmacyId, ownerUserId } = body as {
-      pharmacyId?: string;
-      ownerUserId?: string;
-    };
-
-    if (!pharmacyId || typeof pharmacyId !== 'string') {
-      return NextResponse.json(
-        { error: '請指定合作藥局識別碼。' },
-        { status: 400 }
-      );
-    }
-
-    const attribution = await createPharmacyAttribution(pharmacyId, ownerUserId);
-    return NextResponse.json({ attribution });
+    // 嚴格以登入 Session 使用者作為領券歸屬，避免偽造 ownerUserId
+    const attribution = await createPharmacyAttribution(
+      pharmacyId.trim(),
+      session.userId
+    );
+    return jsonNoStore({ attribution });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : '產生專屬導流優惠碼失敗。';
-    return NextResponse.json({ error: message }, { status: 400 });
+    if (err instanceof PharmacyNotFoundError) {
+      return jsonNoStore({ error: err.message }, { status: 404 });
+    }
+    console.error('[Ads Attribution POST] failed:', err);
+    return jsonNoStore(
+      { error: '產生專屬優惠碼失敗，請稍後再試。' },
+      { status: 500 }
+    );
   }
 }

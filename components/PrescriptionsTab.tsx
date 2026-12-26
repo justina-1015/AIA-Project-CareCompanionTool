@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
   CheckCircle2,
@@ -95,6 +95,14 @@ export default function PrescriptionsTab({
     pharmacyId: string;
   } | null>(null);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const currentQueryKey = `${ageGroup}|${gender}|${knowledgeRevision}`;
   const loadingPharmacies = loadedQueryKey !== currentQueryKey;
 
@@ -106,10 +114,27 @@ export default function PrescriptionsTab({
       gender,
     });
     fetch(`/api/v1/ads/pharmacies?${params.toString()}`)
-      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then((res) =>
+        res
+          .json()
+          .catch(() => ({}))
+          .then((raw) => ({
+            ok: res.ok,
+            data: raw as { pharmacies?: PharmacyPartner[]; error?: string },
+          }))
+      )
       .then(({ ok, data }) => {
-        if (!cancelled && ok) {
-          setPharmacies(data.pharmacies ?? []);
+        if (!cancelled) {
+          if (ok) {
+            setPharmacies(data.pharmacies ?? []);
+          } else {
+            setSuccessAlert(data.error || '暫時無法載入合作藥局資料，請稍後重試。');
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSuccessAlert('網路連線異常，暫時無法載入合作藥局清單。');
         }
       })
       .finally(() => {
@@ -170,6 +195,7 @@ export default function PrescriptionsTab({
       // Gentle batch size (4) to avoid hammering Workers/D1 concurrently
       const batchSize = 4;
       for (let i = 0; i < unclaimedPharmacies.length; i += batchSize) {
+        if (!mountedRef.current) break;
         const batch = unclaimedPharmacies.slice(i, i + batchSize);
         const results = await Promise.allSettled(
           batch.map(async (pharmacy) => {
@@ -178,7 +204,7 @@ export default function PrescriptionsTab({
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ pharmacyId: pharmacy.pharmacyId }),
             });
-            const data = (await res.json()) as {
+            const data = (await res.json().catch(() => ({}))) as {
               attribution?: ClaimedAttribution;
             };
             if (!res.ok || !data.attribution) {
@@ -196,6 +222,7 @@ export default function PrescriptionsTab({
         }
       }
 
+      if (!mountedRef.current) return;
       if (newlyClaimed.length > 0) {
         if (onCouponsClaimedBatch) {
           onCouponsClaimedBatch(newlyClaimed);
@@ -213,11 +240,14 @@ export default function PrescriptionsTab({
         setSuccessAlert('目前無法領取優惠券，請稍後再試一次。');
       }
     } finally {
-      setClaimingAll(false);
+      if (mountedRef.current) {
+        setClaimingAll(false);
+      }
     }
   };
 
   const handleClaimCoupon = async (pharmacy: PharmacyPartner) => {
+    if (claimingAll) return;
     const existing = findClaimedCoupon(pharmacy);
     if (existing) {
       setSuccessAlert(
@@ -235,15 +265,24 @@ export default function PrescriptionsTab({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pharmacyId: pharmacy.pharmacyId }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as {
+        attribution?: ClaimedAttribution;
+        error?: string;
+      };
       if (res.ok && data.attribution) {
         onCouponClaimed(data.attribution);
         setSuccessAlert(
           `已領取「${pharmacy.name}」優惠券，已收存於「已存優惠券」！`
         );
+      } else {
+        setSuccessAlert(data.error || '目前無法領取此優惠券，請稍後再試。');
       }
+    } catch {
+      setSuccessAlert('網路連線異常，領取優惠券失敗，請稍後再試。');
     } finally {
-      setClaimingId(null);
+      if (mountedRef.current) {
+        setClaimingId(null);
+      }
     }
   };
 
@@ -479,7 +518,7 @@ export default function PrescriptionsTab({
                                 fullWidth
                                 elderMode={elderMode}
                                 data-testid="pharmacy-coupon-cta-btn"
-                                disabled={claimingId === p.pharmacyId}
+                                disabled={claimingAll || claimingId === p.pharmacyId}
                                 onClick={() => void handleClaimCoupon(p)}
                               >
                                 {claimingId === p.pharmacyId ? (

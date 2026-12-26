@@ -1,4 +1,8 @@
-import { NextResponse } from 'next/server';
+import { jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import {
+  getAuthenticatedSession,
+  isSameOriginRequest,
+} from '@/lib/health-auth';
 import {
   getPharmacyAnalytics,
   redeemPharmacyCoupon,
@@ -6,42 +10,86 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+async function requirePharmacistSession(request: Request) {
+  const session = await getAuthenticatedSession(request);
+  if (!session) {
+    return {
+      ok: false as const,
+      response: jsonNoStore(
+        { error: '尚未登入合作藥師帳號，無法存取核銷與統計資料。' },
+        { status: 401 }
+      ),
+    };
+  }
+  if (session.role !== 'PHARMACY_PARTNER' || !session.linkedPharmacyId) {
+    return {
+      ok: false as const,
+      response: jsonNoStore(
+        { error: '僅限已綁定門市之合作藥師帳號執行此操作。' },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ok: true as const, pharmacyId: session.linkedPharmacyId };
+}
+
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const pharmacyId = searchParams.get('pharmacyId') ?? undefined;
-  return NextResponse.json(await getPharmacyAnalytics(pharmacyId));
+  try {
+    const auth = await requirePharmacistSession(request);
+    if (!auth.ok) return auth.response;
+    return jsonNoStore(await getPharmacyAnalytics(auth.pharmacyId));
+  } catch (err) {
+    console.error('[Redeem Analytics GET] failed:', err);
+    return jsonNoStore(
+      { error: '讀取藥局統計資料失敗，請稍後再試。' },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
+  }
+
+  const auth = await requirePharmacistSession(request);
+  if (!auth.ok) return auth.response;
+
+  const parsed = await parseJsonObject(request);
+  if (!parsed.ok) return parsed.response;
+
+  const couponCode = parsed.data.couponCode;
+  if (typeof couponCode !== 'string' || !couponCode.trim()) {
+    return jsonNoStore(
+      { errorCode: 'CODE_INVALID', error: '請輸入專屬優惠碼進行核銷驗證。' },
+      { status: 400 }
+    );
+  }
+
   try {
-    const body = await request.json();
-    const { couponCode, pharmacyId } = body as {
-      couponCode?: string;
-      pharmacyId?: string;
-    };
-
-    if (!couponCode || typeof couponCode !== 'string') {
-      return NextResponse.json(
-        { errorCode: 'CODE_INVALID', error: '請輸入專屬優惠碼進行核銷驗證。' },
-        { status: 400 }
-      );
-    }
-
-    const result = await redeemPharmacyCoupon(couponCode, pharmacyId);
+    const result = await redeemPharmacyCoupon(couponCode, auth.pharmacyId);
     if (!result.ok) {
-      return NextResponse.json(
+      const statusMap: Record<typeof result.errorCode, number> = {
+        CODE_INVALID: 404,
+        PHARMACY_MISMATCH: 403,
+        CODE_EXPIRED: 410,
+        CODE_ALREADY_REDEEMED: 409,
+      };
+      return jsonNoStore(
         { errorCode: result.errorCode, error: result.message },
-        { status: 409 }
+        { status: statusMap[result.errorCode] }
       );
     }
 
-    return NextResponse.json({
+    return jsonNoStore({
       attribution: result.attribution,
-      analytics: await getPharmacyAnalytics(pharmacyId),
+      analytics: await getPharmacyAnalytics(auth.pharmacyId),
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : '核銷作業發生錯誤，請稍後重試。';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('[Redeem POST] failed:', err);
+    return jsonNoStore(
+      { error: '核銷作業發生錯誤，請稍後重試。' },
+      { status: 500 }
+    );
   }
 }

@@ -258,6 +258,49 @@ html.dark-mode .text-\[\#2563EB\] {
   color: #7cb3ff !important;
 }
 
+html.dark-mode .text-\[\#1D4ED8\] {
+  color: #93c5fd !important;
+}
+
+html.dark-mode .text-\[\#1E7E72\],
+html.dark-mode .text-\[\#1D3B38\] {
+  color: #6ee7d8 !important;
+}
+
+html.dark-mode .text-\[\#C25E1A\],
+html.dark-mode .text-\[\#9A4A18\] {
+  color: #f6b078 !important;
+}
+
+html.dark-mode .text-\[\#1A242D\] {
+  color: #edf0f7 !important;
+}
+
+/* Light tint surfaces & peach gradients missing in dark mode */
+html.dark-mode .bg-\[\#EFF6FF\] {
+  background-color: #16243a !important;
+}
+
+html.dark-mode .bg-\[\#FFF3E8\],
+html.dark-mode .bg-\[\#FFF9F2\] {
+  background-color: #261e1a !important;
+}
+
+html.dark-mode .from-\[\#FFF4EC\] {
+  --tw-gradient-from: #2a1e18 !important;
+  --tw-gradient-to: rgb(42 30 24 / 0) !important;
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important;
+}
+
+html.dark-mode .via-\[\#FFEAD9\] {
+  --tw-gradient-to: rgb(52 36 27 / 0) !important;
+  --tw-gradient-stops: var(--tw-gradient-from), #34241b, var(--tw-gradient-to) !important;
+}
+
+html.dark-mode .to-\[\#FDE2CC\] {
+  --tw-gradient-to: #3a271c !important;
+}
+
 /* Borders & Dividers */
 html.dark-mode .border-\[\#EFE6DD\],
 html.dark-mode .border-\[\#E6DFD3\],

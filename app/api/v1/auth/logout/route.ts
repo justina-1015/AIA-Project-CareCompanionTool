@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { jsonNoStore } from '@/lib/api-utils';
 import {
   buildClearSessionCookie,
   getAuthenticatedSession,
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
-    return NextResponse.json({ error: '不合法的跨來源請求。' }, { status: 403 });
+    return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
   }
 
   try {
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const response = NextResponse.json({ authenticated: false });
+  const response = jsonNoStore({ authenticated: false });
   response.headers.set('Set-Cookie', buildClearSessionCookie(request));
   return response;
 }

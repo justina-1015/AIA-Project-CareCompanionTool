@@ -1,4 +1,9 @@
-import { NextResponse } from 'next/server';
+import {
+  MAX_AUDIO_BYTES,
+  extractCleanBase64,
+  requireFamilyAiSession,
+} from '@/lib/ai-route-guard';
+import { jsonNoStore, parseJsonObject } from '@/lib/api-utils';
 import {
   formatGeminiError,
   GeminiTimeoutError,
@@ -17,26 +22,18 @@ import { AI_DISCLAIMER, NO_API_KEY_MESSAGE } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
-function extractCleanBase64(raw: string): string {
-  const trimmed = raw.trim();
-  const commaIdx = trimmed.indexOf(',');
-  if (trimmed.startsWith('data:') && commaIdx !== -1) {
-    return trimmed.slice(commaIdx + 1).trim();
-  }
-  return trimmed;
-}
-
 export async function POST(request: Request) {
+  const auth = await requireFamilyAiSession(request);
+  if (!auth.ok) return auth.response;
+
+  const parsedBody = await parseJsonObject(request);
+  if (!parsedBody.ok) return parsedBody.response;
+
   try {
-    const body = await request.json();
-    const { audioBase64, mimeType, contextHint } = body as {
-      audioBase64?: string;
-      mimeType?: string;
-      contextHint?: string;
-    };
+    const { audioBase64, mimeType, contextHint } = parsedBody.data;
 
     if (!audioBase64 || typeof audioBase64 !== 'string') {
-      return NextResponse.json(
+      return jsonNoStore(
         { tooShort: true, error: SHORT_AUDIO_ERROR_MESSAGE },
         { status: 422 }
       );
@@ -45,8 +42,15 @@ export async function POST(request: Request) {
     const cleanBase64 = extractCleanBase64(audioBase64);
     const decodedByteLength = Buffer.from(cleanBase64, 'base64').byteLength;
 
+    if (decodedByteLength > MAX_AUDIO_BYTES) {
+      return jsonNoStore(
+        { error: '音訊檔案超過上限（10 MB），請縮短錄音後再試。' },
+        { status: 413 }
+      );
+    }
+
     if (decodedByteLength < MIN_RECORDED_AUDIO_BYTES) {
-      return NextResponse.json(
+      return jsonNoStore(
         {
           tooShort: true,
           byteLength: decodedByteLength,
@@ -57,14 +61,17 @@ export async function POST(request: Request) {
     }
 
     if (!hasConfiguredGeminiApiKey()) {
-      return NextResponse.json(
+      return jsonNoStore(
         { apiKeyMissing: true, error: NO_API_KEY_MESSAGE },
         { status: 503 }
       );
     }
 
-    // 標準化 Android / iOS 錄音 MIME Type（移除 ;codecs=opus、;codecs=mp4a.40.2 等後綴）
-    const normalizedMimeType = normalizeAudioMimeType(mimeType);
+    const normalizedMimeType = normalizeAudioMimeType(
+      typeof mimeType === 'string' ? mimeType : undefined
+    );
+    const safeHint =
+      typeof contextHint === 'string' ? contextHint.trim().slice(0, 500) : '';
 
     const transcript = await transcribeAudioToTraditionalText({
       audioBase64: cleanBase64,
@@ -74,18 +81,18 @@ export async function POST(request: Request) {
 - 若說話者講台語，請將台語語意直接轉寫為清楚易懂的繁體中文描述。
 - 若音訊內沒有清晰人類說話聲（例如靜音、雜音或嗶聲），請只回傳 [NO_SPEECH]，切勿自行編造內容。
 - 嚴禁輸出任何簡體字、拼音或額外解釋，只回傳轉寫後的繁體中文文字。${
-        contextHint ? `\n情境提示：${contextHint}` : ''
+        safeHint ? `\n情境提示：${safeHint}` : ''
       }`,
     });
 
     if (!transcript) {
-      return NextResponse.json(
+      return jsonNoStore(
         { noSpeech: true, error: NO_SPEECH_ERROR_MESSAGE },
         { status: 422 }
       );
     }
 
-    return NextResponse.json({
+    return jsonNoStore({
       transcript,
       normalizedMimeType,
       supportedLanguages: ['台灣國語', '台語（台灣閩南語）', '國台語夾雜'],
@@ -94,7 +101,7 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     if (err instanceof GeminiTimeoutError) {
-      return NextResponse.json(
+      return jsonNoStore(
         {
           timedOut: true,
           error: formatGeminiError(
@@ -106,12 +113,12 @@ export async function POST(request: Request) {
       );
     }
     if (isApiKeyError(err)) {
-      return NextResponse.json(
+      return jsonNoStore(
         { apiKeyMissing: true, error: NO_API_KEY_MESSAGE },
         { status: 503 }
       );
     }
-    return NextResponse.json(
+    return jsonNoStore(
       {
         error: formatGeminiError(
           err,

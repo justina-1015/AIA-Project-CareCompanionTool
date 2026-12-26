@@ -1,7 +1,12 @@
-import { NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import {
+  MAX_IMAGE_BYTES,
+  requireFamilyAiSession,
+} from '@/lib/ai-route-guard';
+import { jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import {
   formatGeminiError,
+  GeminiTimeoutError,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
   isApiKeyError,
@@ -19,7 +24,10 @@ export const dynamic = 'force-dynamic';
 
 async function extractImagesFromRequest(
   request: Request
-): Promise<OcrImageInput[]> {
+): Promise<
+  | { ok: true; images: OcrImageInput[] }
+  | { ok: false; status: number; error: string }
+> {
   const contentType = request.headers.get('content-type') || '';
 
   if (contentType.includes('multipart/form-data')) {
@@ -33,36 +41,69 @@ async function extractImagesFromRequest(
     for (const entry of rawEntries) {
       if (images.length >= MAX_PRESCRIPTION_OCR_IMAGES) break;
       if (!(entry instanceof File) || entry.size <= 0) continue;
-      if (entry.type && !entry.type.toLowerCase().startsWith('image/')) {
+      if (!entry.type || !entry.type.toLowerCase().startsWith('image/')) {
         continue;
+      }
+      if (entry.size > MAX_IMAGE_BYTES) {
+        return {
+          ok: false,
+          status: 413,
+          error: '單張處方箋圖片超過上限（6 MB），請壓縮後再上傳。',
+        };
       }
       const buffer = Buffer.from(await entry.arrayBuffer());
       if (buffer.byteLength === 0) continue;
       images.push({
         imageBase64: buffer.toString('base64'),
-        mimeType: normalizeImageMimeType(entry.type || 'image/jpeg'),
+        mimeType: normalizeImageMimeType(entry.type),
       });
     }
-    return images;
+    return { ok: true, images };
   }
 
-  const body = await request.json();
-  return parseOcrRequestImagesFromJson(body, MAX_PRESCRIPTION_OCR_IMAGES);
+  const parsed = await parseJsonObject(request);
+  if (!parsed.ok) {
+    return { ok: false, status: 400, error: '無法解析請求 JSON 內容。' };
+  }
+  const images = parseOcrRequestImagesFromJson(
+    parsed.data,
+    MAX_PRESCRIPTION_OCR_IMAGES
+  );
+  for (const img of images) {
+    if (Buffer.from(img.imageBase64, 'base64').byteLength > MAX_IMAGE_BYTES) {
+      return {
+        ok: false,
+        status: 413,
+        error: '單張處方箋圖片超過上限（6 MB），請壓縮後再上傳。',
+      };
+    }
+  }
+  return { ok: true, images };
 }
 
 export async function POST(request: Request) {
-  try {
-    const images = await extractImagesFromRequest(request);
+  const auth = await requireFamilyAiSession(request);
+  if (!auth.ok) return auth.response;
 
+  try {
+    const extractedInput = await extractImagesFromRequest(request);
+    if (!extractedInput.ok) {
+      return jsonNoStore(
+        { error: extractedInput.error },
+        { status: extractedInput.status }
+      );
+    }
+
+    const { images } = extractedInput;
     if (images.length === 0) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: '請至少上傳 1 張有效的處方箋或藥袋照片（JPG / PNG / WebP）。' },
         { status: 400 }
       );
     }
 
     if (!hasConfiguredGeminiApiKey()) {
-      return NextResponse.json(
+      return jsonNoStore(
         { apiKeyMissing: true, error: NO_API_KEY_MESSAGE },
         { status: 503 }
       );
@@ -124,25 +165,40 @@ export async function POST(request: Request) {
       },
     });
 
-    const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<
-      string,
-      unknown
-    >;
-    const extracted = normalizeExtractedPrescription(parsed);
+    let parsedJson: Record<string, unknown> = {};
+    try {
+      const candidate: unknown = JSON.parse((response.text ?? '{}').trim());
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsedJson = candidate as Record<string, unknown>;
+      }
+    } catch {
+      return jsonNoStore(
+        { error: 'AI 回傳格式異常，請重新拍攝或改以手動輸入。' },
+        { status: 502 }
+      );
+    }
 
-    return NextResponse.json({
+    const extracted = normalizeExtractedPrescription(parsedJson);
+
+    return jsonNoStore({
       extracted,
       imageCount: images.length,
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
+    if (err instanceof GeminiTimeoutError) {
+      return jsonNoStore(
+        { error: '單據辨識逾時，請稍後再試或改以手動輸入。' },
+        { status: 504 }
+      );
+    }
     if (isApiKeyError(err)) {
-      return NextResponse.json(
+      return jsonNoStore(
         { apiKeyMissing: true, error: NO_API_KEY_MESSAGE },
         { status: 503 }
       );
     }
-    return NextResponse.json(
+    return jsonNoStore(
       { error: formatGeminiError(err, '單據辨識暫時失敗，請改以手動輸入。') },
       { status: 500 }
     );

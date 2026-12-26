@@ -1,4 +1,8 @@
-import { NextResponse } from 'next/server';
+import {
+  asOptionalTrimmedString,
+  jsonNoStore,
+  parseJsonObject,
+} from '@/lib/api-utils';
 import {
   buildSessionSetCookie,
   isSameOriginRequest,
@@ -17,36 +21,37 @@ const VALID_ROLES = new Set<FamilyMemberRole>([
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
-    return NextResponse.json({ error: '不合法的跨來源請求。' }, { status: 403 });
+    return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
   }
 
-  try {
-    const body = (await request.json()) as {
-      email?: string;
-      password?: string;
-      displayName?: string;
-      familyName?: string;
-      inviteCode?: string;
-      role?: FamilyMemberRole;
-      initialState?: unknown;
-    };
+  const parsed = await parseJsonObject(request);
+  if (!parsed.ok) return parsed.response;
 
-    const role = body.role && VALID_ROLES.has(body.role) ? body.role : undefined;
+  try {
+    const rawRole = parsed.data.role;
+    const role =
+      typeof rawRole === 'string' && VALID_ROLES.has(rawRole as FamilyMemberRole)
+        ? (rawRole as FamilyMemberRole)
+        : undefined;
     const result = await registerUserAndFamily({
-      email: body.email ?? '',
-      password: body.password ?? '',
-      displayName: body.displayName ?? '',
-      familyName: body.familyName,
-      inviteCode: body.inviteCode,
+      email: typeof parsed.data.email === 'string' ? parsed.data.email : '',
+      password:
+        typeof parsed.data.password === 'string' ? parsed.data.password : '',
+      displayName:
+        typeof parsed.data.displayName === 'string'
+          ? parsed.data.displayName
+          : '',
+      familyName: asOptionalTrimmedString(parsed.data.familyName),
+      inviteCode: asOptionalTrimmedString(parsed.data.inviteCode),
       role,
-      initialState: body.initialState,
+      initialState: parsed.data.initialState,
     });
 
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      return jsonNoStore({ error: result.error }, { status: result.status });
     }
 
-    const response = NextResponse.json({
+    const response = jsonNoStore({
       authenticated: true,
       ...result.bundle,
     });
@@ -62,9 +67,6 @@ export async function POST(request: Request) {
         message: err instanceof Error ? err.message : String(err),
       })
     );
-    return NextResponse.json(
-      { error: '註冊失敗，請稍後再試。' },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: '註冊失敗，請稍後再試。' }, { status: 500 });
   }
 }

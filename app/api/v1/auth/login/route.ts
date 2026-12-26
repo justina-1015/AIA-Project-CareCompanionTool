@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { jsonNoStore, parseJsonObject } from '@/lib/api-utils';
 import { buildSessionSetCookie, isSameOriginRequest } from '@/lib/health-auth';
 import { authenticateUser } from '@/lib/health-db';
 
@@ -6,25 +6,24 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
-    return NextResponse.json({ error: '不合法的跨來源請求。' }, { status: 403 });
+    return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
   }
 
-  try {
-    const body = (await request.json()) as {
-      email?: string;
-      password?: string;
-    };
+  const parsed = await parseJsonObject(request);
+  if (!parsed.ok) return parsed.response;
 
+  try {
     const result = await authenticateUser({
-      email: body.email ?? '',
-      password: body.password ?? '',
+      email: typeof parsed.data.email === 'string' ? parsed.data.email : '',
+      password:
+        typeof parsed.data.password === 'string' ? parsed.data.password : '',
     });
 
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      return jsonNoStore({ error: result.error }, { status: result.status });
     }
 
-    const response = NextResponse.json({
+    const response = jsonNoStore({
       authenticated: true,
       ...result.bundle,
     });
@@ -40,9 +39,6 @@ export async function POST(request: Request) {
         message: err instanceof Error ? err.message : String(err),
       })
     );
-    return NextResponse.json(
-      { error: '登入失敗，請稍後再試。' },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: '登入失敗，請稍後再試。' }, { status: 500 });
   }
 }

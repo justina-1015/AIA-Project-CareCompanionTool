@@ -183,14 +183,30 @@ export default function PharmacyPartnerPortal({
     setLoadingAnalytics(true);
     try {
       const res = await fetch(
-        `/api/v1/ads/conversions/redeem?pharmacyId=${encodeURIComponent(pharmacyId)}`
+        `/api/v1/ads/conversions/redeem?pharmacyId=${encodeURIComponent(pharmacyId)}`,
+        { credentials: 'same-origin', cache: 'no-store' }
       );
+      const data = (await res.json().catch(() => ({}))) as {
+        pharmacy?: PharmacyPartner | null;
+        metrics?: PharmacyAnalyticsSummary[];
+        recentAttributions?: ClaimedAttribution[];
+        error?: string;
+      };
       if (res.ok) {
-        const data = await res.json();
         setStoreInfo(data.pharmacy ?? null);
         setAnalytics(data.metrics ?? []);
         setRecentAttributions(data.recentAttributions ?? []);
+      } else {
+        setRedeemFeedback({
+          type: 'error',
+          message: data.error || '讀取統計資料失敗，請重新整理或確認登入狀態。',
+        });
       }
+    } catch {
+      setRedeemFeedback({
+        type: 'error',
+        message: '網路連線異常，暫時無法讀取統計資料。',
+      });
     } finally {
       setLoadingAnalytics(false);
     }
@@ -202,12 +218,26 @@ export default function PharmacyPartnerPortal({
       const res = await fetch(
         `/api/v1/pharmacy/knowledge?pharmacyId=${encodeURIComponent(
           pharmacyId
-        )}&includePlatformGuide=false`
+        )}&includePlatformGuide=false`,
+        { credentials: 'same-origin', cache: 'no-store' }
       );
+      const data = (await res.json().catch(() => ({}))) as {
+        docs?: PharmacyKnowledgeDoc[];
+        error?: string;
+      };
       if (res.ok) {
-        const data = await res.json();
         setKbDocs(data.docs ?? []);
+      } else {
+        setKbFeedback({
+          type: 'error',
+          message: data.error || '讀取知識庫清單失敗，請稍後再試。',
+        });
       }
+    } catch {
+      setKbFeedback({
+        type: 'error',
+        message: '網路連線異常，暫時無法讀取知識庫。',
+      });
     } finally {
       setLoadingKb(false);
     }
@@ -221,23 +251,31 @@ export default function PharmacyPartnerPortal({
       try {
         const [analyticsRes, kbRes] = await Promise.all([
           fetch(
-            `/api/v1/ads/conversions/redeem?pharmacyId=${encodeURIComponent(pharmacyId)}`
+            `/api/v1/ads/conversions/redeem?pharmacyId=${encodeURIComponent(pharmacyId)}`,
+            { credentials: 'same-origin', cache: 'no-store' }
           ),
           fetch(
             `/api/v1/pharmacy/knowledge?pharmacyId=${encodeURIComponent(
               pharmacyId
-            )}&includePlatformGuide=false`
+            )}&includePlatformGuide=false`,
+            { credentials: 'same-origin', cache: 'no-store' }
           ),
         ]);
         if (cancelled) return;
         if (analyticsRes.ok) {
-          const data = await analyticsRes.json();
+          const data = (await analyticsRes.json().catch(() => ({}))) as {
+            pharmacy?: PharmacyPartner | null;
+            metrics?: PharmacyAnalyticsSummary[];
+            recentAttributions?: ClaimedAttribution[];
+          };
           setStoreInfo(data.pharmacy ?? null);
           setAnalytics(data.metrics ?? []);
           setRecentAttributions(data.recentAttributions ?? []);
         }
         if (kbRes.ok) {
-          const data = await kbRes.json();
+          const data = (await kbRes.json().catch(() => ({}))) as {
+            docs?: PharmacyKnowledgeDoc[];
+          };
           setKbDocs(data.docs ?? []);
         }
       } catch {
@@ -260,13 +298,22 @@ export default function PharmacyPartnerPortal({
       const res = await fetch('/api/v1/ads/conversions/redeem', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({
           couponCode: cleanCode,
           pharmacyId,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        errorCode?: string;
+        error?: string;
+        attribution?: ClaimedAttribution;
+        analytics?: {
+          metrics?: PharmacyAnalyticsSummary[];
+          recentAttributions?: ClaimedAttribution[];
+        };
+      };
+      if (!res.ok || !data.attribution) {
         setRedeemFeedback({
           type: 'error',
           message:
@@ -284,6 +331,11 @@ export default function PharmacyPartnerPortal({
           message: `掃描核銷成功！代碼 ${data.attribution.couponCode} 已寫入「${data.attribution.pharmacyName}」去識別化成交紀錄。`,
         });
       }
+    } catch {
+      setRedeemFeedback({
+        type: 'error',
+        message: '網路連線異常，核銷作業暫時無法完成，請稍後重試。',
+      });
     } finally {
       setRedeeming(false);
     }
@@ -298,6 +350,7 @@ export default function PharmacyPartnerPortal({
       const res = await fetch('/api/v1/pharmacy/knowledge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({
           pharmacyId,
           category: kbCategory,
@@ -313,7 +366,10 @@ export default function PharmacyPartnerPortal({
           productCategory: kbProductCat,
         }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        docs?: PharmacyKnowledgeDoc[];
+      };
       if (!res.ok) {
         setKbFeedback({
           type: 'error',
@@ -331,22 +387,52 @@ export default function PharmacyPartnerPortal({
           message: `已成功上架至「${storeName}」知識庫並即時生效！`,
         });
       }
+    } catch {
+      setKbFeedback({
+        type: 'error',
+        message: '網路連線異常，上架失敗，請稍後重試。',
+      });
     } finally {
       setUploadingKb(false);
     }
   };
 
   const handleDeleteKnowledge = async (docId: string) => {
-    const res = await fetch(
-      `/api/v1/pharmacy/knowledge?docId=${encodeURIComponent(
-        docId
-      )}&pharmacyId=${encodeURIComponent(pharmacyId)}`,
-      { method: 'DELETE' }
-    );
-    if (res.ok) {
-      const data = await res.json();
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm('確定要刪除此筆門市知識庫條目嗎？刪除後無法復原。')
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/v1/pharmacy/knowledge?docId=${encodeURIComponent(
+          docId
+        )}&pharmacyId=${encodeURIComponent(pharmacyId)}`,
+        { method: 'DELETE', credentials: 'same-origin' }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        docs?: PharmacyKnowledgeDoc[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setKbFeedback({
+          type: 'error',
+          message: data.error || '刪除知識庫條目失敗，請稍後再試。',
+        });
+        return;
+      }
       setKbDocs(data.docs ?? []);
       onKnowledgeMutated();
+      setKbFeedback({
+        type: 'success',
+        message: '已成功刪除知識庫條目。',
+      });
+    } catch {
+      setKbFeedback({
+        type: 'error',
+        message: '網路連線異常，刪除失敗，請稍後再試。',
+      });
     }
   };
 

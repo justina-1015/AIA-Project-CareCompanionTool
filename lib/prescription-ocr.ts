@@ -80,14 +80,30 @@ export function parseOcrRequestImagesFromJson(
   return normalized;
 }
 
+function isValidGregorianDate(year: number, month: number, day: number): boolean {
+  if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() + 1 === month &&
+    dt.getUTCDate() === day
+  );
+}
+
 /**
- * 支援將西曆或民國年字串正規化為 YYYY-MM-DD
+ * 支援將西曆或民國年字串正規化為 YYYY-MM-DD（含真實曆法日期驗證）
  */
 export function normalizePrescriptionIssueDate(raw?: unknown): string {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    return trimmed;
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    return isValidGregorianDate(year, month, day) ? trimmed : '';
   }
   const slashMatch = trimmed.match(/^(\d{2,4})[/.年-](\d{1,2})[/.月-](\d{1,2})日?$/);
   if (slashMatch) {
@@ -97,7 +113,7 @@ export function normalizePrescriptionIssueDate(raw?: unknown): string {
     if (year > 0 && year < 1911) {
       year += 1911;
     }
-    if (year >= 1990 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    if (isValidGregorianDate(year, month, day)) {
       return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
   }

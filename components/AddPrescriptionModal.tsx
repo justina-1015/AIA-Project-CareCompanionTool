@@ -289,15 +289,24 @@ export default function AddPrescriptionModal({
           })),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        extracted?: {
+          title?: string;
+          hospitalOrClinic?: string;
+          issueDate?: string;
+          daysSupplyPerRefill?: number;
+          totalRefills?: number;
+        };
+      };
+      if (!res.ok || !data.extracted) {
         throw new Error(data.error || '單據辨識失敗');
       }
 
       const ex = data.extracted;
       const nextDate = ex.issueDate || issueDate;
       const nextDays = ex.daysSupplyPerRefill || 28;
-      const nextTotal = ([1, 2, 3].includes(ex.totalRefills)
+      const nextTotal = ([1, 2, 3].includes(ex.totalRefills ?? 0)
         ? ex.totalRefills
         : 3) as 1 | 2 | 3;
 

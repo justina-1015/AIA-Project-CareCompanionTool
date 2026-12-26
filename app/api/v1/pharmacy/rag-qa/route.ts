@@ -1,4 +1,8 @@
-import { NextResponse } from 'next/server';
+import {
+  asOptionalTrimmedString,
+  jsonNoStore,
+  parseJsonObject,
+} from '@/lib/api-utils';
 import { retrieveRelevantKnowledge } from '@/lib/pharmacy-rag-db';
 import type { PharmacyKnowledgeDoc, RagCitation, RagQaResponse } from '@/lib/types';
 
@@ -125,27 +129,28 @@ function buildInstantGroundedRagResponse(
 }
 
 export async function POST(request: Request) {
+  const parsed = await parseJsonObject(request);
+  if (!parsed.ok) return parsed.response;
+
+  const rawQuestion = parsed.data.question;
+  if (typeof rawQuestion !== 'string' || !rawQuestion.trim()) {
+    return jsonNoStore(
+      { error: '請輸入您想詢問的藥局服務、營業時間、設施或非處方照護用品問題。' },
+      { status: 400 }
+    );
+  }
+  const question = rawQuestion.trim().slice(0, 300);
+  const audience =
+    parsed.data.audience === 'PHARMACY_PARTNER' || parsed.data.audience === 'FAMILY'
+      ? parsed.data.audience
+      : undefined;
+
   try {
-    const body = (await request.json()) as {
-      question?: string;
-      pharmacyId?: string;
-      district?: string;
-      audience?: 'FAMILY' | 'PHARMACY_PARTNER';
-    };
-
-    const question = (body.question ?? '').trim();
-    if (!question) {
-      return NextResponse.json(
-        { error: '請輸入您想詢問的藥局服務、營業時間、設施或非處方照護用品問題。' },
-        { status: 400 }
-      );
-    }
-
     const retrieved = await retrieveRelevantKnowledge(question, {
-      pharmacyId: body.pharmacyId,
-      district: body.district,
+      pharmacyId: asOptionalTrimmedString(parsed.data.pharmacyId),
+      district: asOptionalTrimmedString(parsed.data.district),
       topK: 5,
-      strictPharmacyScope: body.audience === 'PHARMACY_PARTNER',
+      strictPharmacyScope: audience === 'PHARMACY_PARTNER',
     });
 
     const isLikelyMedical = MEDICAL_ADVICE_PATTERN.test(question);
@@ -154,13 +159,13 @@ export async function POST(request: Request) {
       question,
       retrieved,
       isLikelyMedical,
-      body.audience
+      audience
     );
 
-    return NextResponse.json(payload);
+    return jsonNoStore(payload);
   } catch (err) {
     console.error('[RAG QA API] failed:', err);
-    return NextResponse.json(
+    return jsonNoStore(
       { error: '知識庫問答服務暫時無法回應，請稍後再試。' },
       { status: 500 }
     );

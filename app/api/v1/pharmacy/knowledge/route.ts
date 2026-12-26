@@ -1,4 +1,12 @@
-import { NextResponse } from 'next/server';
+import {
+  asOptionalTrimmedString,
+  jsonNoStore,
+  parseJsonObject,
+} from '@/lib/api-utils';
+import {
+  getAuthenticatedSession,
+  isSameOriginRequest,
+} from '@/lib/health-auth';
 import {
   addKnowledgeDoc,
   deleteKnowledgeDoc,
@@ -16,85 +24,151 @@ const VALID_CATEGORIES = new Set<PharmacyKnowledgeCategory>([
   'PROMO_AND_GUIDE',
 ]);
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const pharmacyId = searchParams.get('pharmacyId') ?? undefined;
-  const includePlatformGuide = searchParams.get('includePlatformGuide') !== 'false';
-  const categoryParam = searchParams.get('category') as PharmacyKnowledgeCategory | null;
-  const category =
-    categoryParam && VALID_CATEGORIES.has(categoryParam) ? categoryParam : undefined;
+async function requirePharmacistSession(request: Request) {
+  const session = await getAuthenticatedSession(request);
+  if (!session) {
+    return {
+      ok: false as const,
+      response: jsonNoStore(
+        { error: '尚未登入合作藥師帳號，無法管理知識庫。' },
+        { status: 401 }
+      ),
+    };
+  }
+  if (session.role !== 'PHARMACY_PARTNER' || !session.linkedPharmacyId) {
+    return {
+      ok: false as const,
+      response: jsonNoStore(
+        { error: '僅限已綁定門市之合作藥師帳號管理門市知識庫。' },
+        { status: 403 }
+      ),
+    };
+  }
+  return {
+    ok: true as const,
+    pharmacyId: session.linkedPharmacyId,
+    displayName: session.displayName,
+  };
+}
 
-  const docs = await listKnowledgeDocs({ pharmacyId, category, includePlatformGuide });
-  return NextResponse.json({ docs });
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const pharmacyId = searchParams.get('pharmacyId') ?? undefined;
+    const includePlatformGuide = searchParams.get('includePlatformGuide') !== 'false';
+    const categoryParam = searchParams.get('category') as PharmacyKnowledgeCategory | null;
+    const category =
+      categoryParam && VALID_CATEGORIES.has(categoryParam) ? categoryParam : undefined;
+
+    const docs = await listKnowledgeDocs({ pharmacyId, category, includePlatformGuide });
+    return jsonNoStore({ docs });
+  } catch (err) {
+    console.error('[Knowledge GET] failed:', err);
+    return jsonNoStore(
+      { error: '讀取藥局知識庫失敗，請稍後再試。' },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
-  try {
-    const body = (await request.json()) as {
-      pharmacyId?: string;
-      category?: PharmacyKnowledgeCategory;
-      title?: string;
-      content?: string;
-      priceOrOfferNote?: string;
-      keywords?: string[];
-      updatedBy?: string;
-      syncToRecommendationCard?: boolean;
-      productCategory?: NonRxProduct['category'];
-    };
-
-    if (!body.category || !VALID_CATEGORIES.has(body.category)) {
-      return NextResponse.json(
-        { error: '請選擇有效的知識庫分類。' },
-        { status: 400 }
-      );
-    }
-
-    const scopedPharmacyId = body.pharmacyId || 'ph-daan-01';
-    const result = await addKnowledgeDoc({
-      pharmacyId: scopedPharmacyId,
-      category: body.category,
-      title: body.title ?? '',
-      content: body.content ?? '',
-      priceOrOfferNote: body.priceOrOfferNote,
-      keywords: Array.isArray(body.keywords) ? body.keywords : [],
-      updatedBy: body.updatedBy || '合作藥局藥師',
-      syncToRecommendationCard: body.syncToRecommendationCard ?? true,
-      productCategory: body.productCategory,
-    });
-
-    if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: 400 });
-    }
-
-    return NextResponse.json({
-      doc: result.doc,
-      docs: await listKnowledgeDocs({ pharmacyId: scopedPharmacyId, includePlatformGuide: false }),
-    });
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : '新增知識庫資訊失敗，請稍後再試。';
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
-}
-
-export async function DELETE(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const docId = searchParams.get('docId');
-  const pharmacyId = searchParams.get('pharmacyId') ?? undefined;
-  if (!docId) {
-    return NextResponse.json({ error: '缺少 docId 參數。' }, { status: 400 });
+  if (!isSameOriginRequest(request)) {
+    return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
   }
 
-  const deleted = await deleteKnowledgeDoc(docId, pharmacyId);
-  if (!deleted) {
-    return NextResponse.json(
-      { error: '僅能刪除所屬藥局自行最新上架的自訂條目。' },
+  const auth = await requirePharmacistSession(request);
+  if (!auth.ok) return auth.response;
+
+  const parsed = await parseJsonObject(request);
+  if (!parsed.ok) return parsed.response;
+
+  const category = parsed.data.category;
+  if (typeof category !== 'string' || !VALID_CATEGORIES.has(category as PharmacyKnowledgeCategory)) {
+    return jsonNoStore(
+      { error: '請選擇有效的知識庫分類。' },
       { status: 400 }
     );
   }
 
-  return NextResponse.json({
-    deletedDocId: docId,
-    docs: await listKnowledgeDocs({ pharmacyId, includePlatformGuide: false }),
-  });
+  const title = parsed.data.title;
+  const content = parsed.data.content;
+  if (typeof title !== 'string' || typeof content !== 'string') {
+    return jsonNoStore(
+      { error: '請填寫有效的標題與說明內容。' },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const result = await addKnowledgeDoc({
+      pharmacyId: auth.pharmacyId,
+      category: category as PharmacyKnowledgeCategory,
+      title,
+      content,
+      priceOrOfferNote: asOptionalTrimmedString(parsed.data.priceOrOfferNote),
+      keywords: Array.isArray(parsed.data.keywords)
+        ? parsed.data.keywords.filter((k): k is string => typeof k === 'string')
+        : [],
+      updatedBy: asOptionalTrimmedString(parsed.data.updatedBy) ?? auth.displayName,
+      syncToRecommendationCard:
+        typeof parsed.data.syncToRecommendationCard === 'boolean'
+          ? parsed.data.syncToRecommendationCard
+          : true,
+      productCategory:
+        typeof parsed.data.productCategory === 'string'
+          ? (parsed.data.productCategory as NonRxProduct['category'])
+          : undefined,
+    });
+
+    if (!result.ok) {
+      return jsonNoStore({ error: result.error }, { status: 400 });
+    }
+
+    return jsonNoStore({
+      doc: result.doc,
+      docs: await listKnowledgeDocs({ pharmacyId: auth.pharmacyId, includePlatformGuide: false }),
+    });
+  } catch (err) {
+    console.error('[Knowledge POST] failed:', err);
+    return jsonNoStore(
+      { error: '新增知識庫資訊失敗，請稍後再試。' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
+  }
+
+  const auth = await requirePharmacistSession(request);
+  if (!auth.ok) return auth.response;
+
+  const { searchParams } = new URL(request.url);
+  const docId = searchParams.get('docId')?.trim();
+  if (!docId) {
+    return jsonNoStore({ error: '缺少 docId 參數。' }, { status: 400 });
+  }
+
+  try {
+    const deleted = await deleteKnowledgeDoc(docId, auth.pharmacyId);
+    if (!deleted) {
+      return jsonNoStore(
+        { error: '找不到該條目，或僅能刪除所屬藥局自行最新上架的自訂條目。' },
+        { status: 404 }
+      );
+    }
+
+    return jsonNoStore({
+      deletedDocId: docId,
+      docs: await listKnowledgeDocs({ pharmacyId: auth.pharmacyId, includePlatformGuide: false }),
+    });
+  } catch (err) {
+    console.error('[Knowledge DELETE] failed:', err);
+    return jsonNoStore(
+      { error: '刪除知識庫條目失敗，請稍後再試。' },
+      { status: 500 }
+    );
+  }
 }

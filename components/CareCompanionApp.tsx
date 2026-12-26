@@ -195,12 +195,25 @@ export default function CareCompanionApp() {
   const [showCloudAccountSheet, setShowCloudAccountSheet] = useState(false);
   const [cloudSession, setCloudSession] = useState<ActiveCloudSession | null>(null);
   const cloudReadyRef = useRef(false);
+  const cloudReadyTimerRef = useRef<number | null>(null);
+  const sessionEpochRef = useRef(0);
+  const flushCloudStateSaveRef = useRef<(() => Promise<void>) | null>(null);
+  const visitsRef = useRef<VisitSchedule[]>(visits);
+  const notificationsRef = useRef<FamilyNotification[]>(notifications);
   const cloudVersionRef = useRef(1);
   const cloudSavingRef = useRef(false);
   const cloudDirtyRef = useRef(false);
   const skipNextCloudSaveRef = useRef(false);
   const lastSavedCloudJsonRef = useRef<string>('');
   const latestCloudPayloadRef = useRef<CloudFamilyStatePayload | null>(null);
+
+  useEffect(() => {
+    visitsRef.current = visits;
+  }, [visits]);
+
+  useEffect(() => {
+    notificationsRef.current = notifications;
+  }, [notifications]);
   const [simulatedToday, setSimulatedToday] = useState<string>(() =>
     getTodayDateStr()
   );
@@ -348,6 +361,11 @@ export default function CareCompanionApp() {
   }, []);
 
   const applyCloudBundle = useCallback((bundle: CloudFamilyBundle) => {
+    sessionEpochRef.current += 1;
+    if (cloudReadyTimerRef.current !== null) {
+      window.clearTimeout(cloudReadyTimerRef.current);
+      cloudReadyTimerRef.current = null;
+    }
     skipNextCloudSaveRef.current = true;
     cloudReadyRef.current = false;
     cloudVersionRef.current = bundle.version;
@@ -357,6 +375,7 @@ export default function CareCompanionApp() {
     const isPartner = bundle.user.role === 'PHARMACY_PARTNER' || !state;
     if (isPartner) {
       lastSavedCloudJsonRef.current = '';
+      latestCloudPayloadRef.current = null;
       setCurrentUserId(bundle.user.userId);
       setCloudSession({
         user: bundle.user,
@@ -408,8 +427,12 @@ export default function CareCompanionApp() {
       updatedAt: bundle.updatedAt,
       updatedByName: bundle.updatedByName,
     });
-    window.setTimeout(() => {
-      cloudReadyRef.current = true;
+    const epochAtApply = sessionEpochRef.current;
+    cloudReadyTimerRef.current = window.setTimeout(() => {
+      cloudReadyTimerRef.current = null;
+      if (sessionEpochRef.current === epochAtApply) {
+        cloudReadyRef.current = true;
+      }
     }, 0);
   }, []);
 
@@ -433,6 +456,7 @@ export default function CareCompanionApp() {
       return;
     }
 
+    const requestEpoch = sessionEpochRef.current;
     cloudSavingRef.current = true;
     try {
       const res = await fetch('/api/v1/family/state', {
@@ -445,7 +469,15 @@ export default function CareCompanionApp() {
         }),
       });
 
-      const data = (await res.json()) as {
+      // Ignore responses from a previous signed-in session (prevents cross-account overwrite)
+      if (sessionEpochRef.current !== requestEpoch) return;
+
+      if (res.status === 401) {
+        showToast('登入已過期，請重新登入以繼續同步雲端資料。');
+        return;
+      }
+
+      const data = (await res.json().catch(() => ({}))) as {
         saved?: boolean;
         conflict?: boolean;
         version?: number;
@@ -455,6 +487,8 @@ export default function CareCompanionApp() {
         error?: string;
       };
 
+      if (sessionEpochRef.current !== requestEpoch) return;
+
       if (res.status === 409 && data.conflict && data.state && data.version) {
         skipNextCloudSaveRef.current = true;
         cloudVersionRef.current = data.version;
@@ -462,10 +496,10 @@ export default function CareCompanionApp() {
         const latestCarees = data.state.carees ?? [];
         const latestActiveCareeId =
           data.state.activeCareeId ?? latestCarees[0]?.careeId ?? '';
-        const latestElderMode =
-          typeof data.state.elderMode === 'boolean'
-            ? data.state.elderMode
-            : false;
+        const hasElderMode = typeof data.state.elderMode === 'boolean';
+        const latestElderMode = hasElderMode
+          ? data.state.elderMode!
+          : payloadToSave.elderMode ?? false;
         const conflictPayload: CloudFamilyStatePayload = {
           carees: latestCarees,
           observations: data.state.observations ?? [],
@@ -485,8 +519,8 @@ export default function CareCompanionApp() {
         setPrescriptions(conflictPayload.prescriptions);
         setNotifications(conflictPayload.notifications);
         setClaimedCoupons(conflictPayload.claimedCoupons);
-        if (typeof data.state.elderMode === 'boolean') {
-          setElderMode(data.state.elderMode);
+        if (hasElderMode) {
+          setElderMode(latestElderMode);
         }
         setCloudSession((prev) =>
           prev
@@ -521,13 +555,19 @@ export default function CareCompanionApp() {
     } catch {
       // Network error; retry on next edit
     } finally {
-      cloudSavingRef.current = false;
-      if (cloudDirtyRef.current) {
-        cloudDirtyRef.current = false;
-        void flushCloudStateSave();
+      if (sessionEpochRef.current === requestEpoch) {
+        cloudSavingRef.current = false;
+        if (cloudDirtyRef.current) {
+          cloudDirtyRef.current = false;
+          void flushCloudStateSaveRef.current?.();
+        }
       }
     }
   }, [cloudRole, showToast]);
+
+  useEffect(() => {
+    flushCloudStateSaveRef.current = flushCloudStateSave;
+  }, [flushCloudStateSave]);
 
   const refreshCloudFamily = useCallback(async () => {
     const res = await fetch('/api/v1/family/state', {
@@ -543,20 +583,33 @@ export default function CareCompanionApp() {
   }, [applyCloudBundle, showToast]);
 
   const handleLogoutCloud = useCallback(async () => {
-    await fetch('/api/v1/auth/logout', {
-      method: 'POST',
-      credentials: 'same-origin',
-    });
+    sessionEpochRef.current += 1;
+    if (cloudReadyTimerRef.current !== null) {
+      window.clearTimeout(cloudReadyTimerRef.current);
+      cloudReadyTimerRef.current = null;
+    }
     cloudReadyRef.current = false;
+    cloudSavingRef.current = false;
     cloudDirtyRef.current = false;
     skipNextCloudSaveRef.current = true;
     lastSavedCloudJsonRef.current = '';
-    setCloudSession(null);
-    setHomeCalendarExpanded(false);
-    setHomeCalendarMonthCursor(null);
-    setHomeCalendarPickedDate(null);
-    restoreLocalDemoState();
-    showToast('已登出帳號。');
+    latestCloudPayloadRef.current = null;
+
+    try {
+      await fetch('/api/v1/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+    } catch {
+      // Always clear local session even if network logout fails
+    } finally {
+      setCloudSession(null);
+      setHomeCalendarExpanded(false);
+      setHomeCalendarMonthCursor(null);
+      setHomeCalendarPickedDate(null);
+      restoreLocalDemoState();
+      showToast('已登出帳號。');
+    }
   }, [restoreLocalDemoState, showToast]);
 
   const getCurrentDemoSnapshot = useCallback((): CloudFamilyStatePayload => ({
@@ -719,6 +772,7 @@ export default function CareCompanionApp() {
     if (isOffline || offlineQueue.length === 0 || syncingQueue) return;
     setSyncingQueue(true);
     const items = [...offlineQueue];
+    const remaining: typeof offlineQueue = [];
     let syncedCount = 0;
 
     for (const item of items) {
@@ -737,12 +791,16 @@ export default function CareCompanionApp() {
                 mimeType: p.mimeType,
               }),
             });
-            if (res.ok) {
-              const data = await res.json();
-              if (data.transcript) {
-                content = data.transcript;
-                aiAssisted = true;
-              }
+            if (!res.ok) {
+              remaining.push(item);
+              continue;
+            }
+            const data = (await res.json().catch(() => ({}))) as {
+              transcript?: string;
+            };
+            if (data.transcript) {
+              content = data.transcript;
+              aiAssisted = true;
             }
           }
 
@@ -776,51 +834,73 @@ export default function CareCompanionApp() {
               visitDate: p.visitDate,
             }),
           });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.aiConnected && data.structuredSummary) {
-              const visitId = p.visitId as string;
-              setVisits((prev) =>
-                prev.map((v) =>
-                  v.visitId === visitId
-                    ? {
-                        ...v,
-                        postVisitSummary: {
-                          summaryId: createEntityId('sum-sync'),
-                          createdAt: new Date().toISOString(),
-                          publishStatus: 'DRAFT_PENDING_REVIEW',
-                          publishedAt: null,
-                          publishedByName: null,
-                          transcript: data.transcript,
-                          audioDurationSeconds: 120,
-                          attachedPhotoName: null,
-                          visitHighlights: data.structuredSummary.visitHighlights,
-                          doctorInstructions:
-                            data.structuredSummary.doctorInstructions,
-                          medicationAndFollowUpNotes:
-                            data.structuredSummary.medicationAndFollowUpNotes,
-                          nextVisitDetection: data.nextVisitDetection,
-                          uploadedFromOfflineCache: true,
-                        },
-                      }
-                    : v
-                )
-              );
-            }
+          if (!res.ok) {
+            remaining.push(item);
+            continue;
+          }
+          const data = (await res.json().catch(() => ({}))) as {
+            aiConnected?: boolean;
+            transcript?: string;
+            structuredSummary?: {
+              visitHighlights: string[];
+              doctorInstructions: string[];
+              medicationAndFollowUpNotes: string[];
+            };
+            nextVisitDetection?: VisitSchedule['postVisitSummary'] extends infer S
+              ? S extends { nextVisitDetection: infer N }
+                ? N
+                : never
+              : never;
+          };
+          const structuredSummary = data.structuredSummary;
+          const nextVisitDetection = data.nextVisitDetection;
+          if (data.aiConnected && structuredSummary && nextVisitDetection) {
+            const visitId = p.visitId as string;
+            setVisits((prev) =>
+              prev.map((v) =>
+                v.visitId === visitId
+                  ? {
+                      ...v,
+                      postVisitSummary: {
+                        summaryId: createEntityId('sum-sync'),
+                        createdAt: new Date().toISOString(),
+                        publishStatus: 'DRAFT_PENDING_REVIEW',
+                        publishedAt: null,
+                        publishedByName: null,
+                        transcript: data.transcript ?? '',
+                        audioDurationSeconds: 120,
+                        attachedPhotoName: null,
+                        visitHighlights: structuredSummary.visitHighlights,
+                        doctorInstructions:
+                          structuredSummary.doctorInstructions,
+                        medicationAndFollowUpNotes:
+                          structuredSummary.medicationAndFollowUpNotes,
+                        nextVisitDetection,
+                        uploadedFromOfflineCache: true,
+                      },
+                    }
+                  : v
+              )
+            );
           }
           syncedCount += 1;
         } else {
           syncedCount += 1;
         }
       } catch {
-        // Continue syncing remaining items
+        // Keep failed item in queue so offline recordings are never silently lost
+        remaining.push(item);
       }
     }
 
-    setOfflineQueue([]);
+    setOfflineQueue(remaining);
     setSyncingQueue(false);
-    if (syncedCount > 0) {
+    if (syncedCount > 0 && remaining.length === 0) {
       showToast(`網路已恢復，已自動背景同步 ${syncedCount} 筆本機暫存紀錄。`);
+    } else if (remaining.length > 0) {
+      showToast(
+        `已同步 ${syncedCount} 筆，另有 ${remaining.length} 筆暫時失敗並保留於離線佇列。`
+      );
     }
   }, [isOffline, offlineQueue, syncingQueue, currentUserId, showToast]);
 
@@ -1740,9 +1820,11 @@ export default function CareCompanionApp() {
   };
 
   const handleCancelVisit = (visitId: string) => {
-    const targetVisit = visits.find((v) => v.visitId === visitId);
+    const currentVisits = visitsRef.current;
+    const targetVisit = currentVisits.find((v) => v.visitId === visitId);
     if (!targetVisit || !canCancelVisit(targetVisit)) return;
-    const remaining = visits.filter((v) => v.visitId !== visitId);
+    const remaining = currentVisits.filter((v) => v.visitId !== visitId);
+    visitsRef.current = remaining;
     setVisits(remaining);
 
     if (selectedVisitId === visitId) {
@@ -1773,17 +1855,20 @@ export default function CareCompanionApp() {
   };
 
   const handleDeleteVisit = (visitId: string) => {
-    const targetVisit = visits.find((v) => v.visitId === visitId);
+    const currentVisits = visitsRef.current;
+    const targetVisit = currentVisits.find((v) => v.visitId === visitId);
     if (!targetVisit) return;
     const targetCaree = carees.find((c) => c.careeId === targetVisit.careeId);
     const cleaned = removeVisitAndCleanReferences({
-      visits,
-      notifications,
+      visits: currentVisits,
+      notifications: notificationsRef.current,
       visitId,
       careeNickname: targetCaree?.nickname ?? '',
       actorName: currentUser.displayName,
       createNotifId: () => createEntityId('notif'),
     });
+    visitsRef.current = cleaned.visits;
+    notificationsRef.current = cleaned.notifications;
     setVisits(cleaned.visits);
     setNotifications(cleaned.notifications);
 
@@ -1819,23 +1904,29 @@ export default function CareCompanionApp() {
     showToast('已標記行前就緒（月曆轉為黃燈）！提問清單已同步至「看診當日」。');
   };
 
-  const handlePublishSummary = (visitId: string) => {
+  const handlePublishSummary = (
+    visitId: string,
+    summaryOverride?: VisitSchedule['postVisitSummary']
+  ) => {
     const nowIso = new Date().toISOString();
-    const visit = visits.find((v) => v.visitId === visitId);
-    if (!visit || !visit.postVisitSummary) return;
+    const visit = visitsRef.current.find((v) => v.visitId === visitId);
+    const effectiveSummary = summaryOverride ?? visit?.postVisitSummary;
+    if (!visit || !effectiveSummary) return;
+
+    const publishedSummary = {
+      ...effectiveSummary,
+      publishStatus: 'PUBLISHED' as const,
+      publishedAt: nowIso,
+      publishedByName: currentUser.displayName,
+    };
 
     setVisits((prev) =>
       prev.map((v) =>
-        v.visitId === visitId && v.postVisitSummary
+        v.visitId === visitId
           ? {
               ...v,
               status: 'COMPLETED',
-              postVisitSummary: {
-                ...v.postVisitSummary,
-                publishStatus: 'PUBLISHED',
-                publishedAt: nowIso,
-                publishedByName: currentUser.displayName,
-              },
+              postVisitSummary: publishedSummary,
             }
           : v
       )
@@ -1850,7 +1941,7 @@ export default function CareCompanionApp() {
         category: 'SUMMARY_PUBLISHED',
         title: `${visitDateLabel} 診後摘要已發布：${target?.nickname ?? ''}（${visit.hospitalName} ${visit.department}）`,
         body: `${currentUser.displayName} 已發布／更新結構化看診摘要：${
-          visit.postVisitSummary?.visitHighlights[0] ?? '點擊查看完整醫囑與回診資訊'
+          publishedSummary.visitHighlights[0] ?? '點擊查看完整醫囑與回診資訊'
         }`,
         createdAt: nowIso,
         read: false,
@@ -2340,7 +2431,7 @@ export default function CareCompanionApp() {
               onClick={toggleThemeMode}
               aria-label={themeMode === 'dark' ? '切換為明亮模式' : '切換為深色模式'}
               title={themeMode === 'dark' ? '切換為明亮模式' : '切換為深色模式'}
-              className={`inline-flex items-center justify-center rounded-xl min-h-[44px] min-w-[40px] sm:min-w-[44px] shrink-0 transition-colors active:scale-95 ${
+              className={`inline-flex items-center justify-center rounded-xl min-h-[44px] min-w-[44px] shrink-0 transition-colors active:scale-95 ${
                 themeMode === 'dark'
                   ? 'bg-[#2A9D8F]/20 text-[#5CD6C8]'
                   : 'text-[#6B7280] hover:text-[#2B2D42] hover:bg-[#F5EDE4]'
@@ -2368,7 +2459,7 @@ export default function CareCompanionApp() {
                   ? `雲端帳號：${cloudSession.user.displayName}`
                   : '點擊登入家庭帳號啟用雲端同步'
               }
-              className={`inline-flex items-center justify-center rounded-xl min-h-[44px] min-w-[40px] sm:min-w-[44px] shrink-0 transition-colors active:scale-95 ${
+              className={`inline-flex items-center justify-center rounded-xl min-h-[44px] min-w-[44px] shrink-0 transition-colors active:scale-95 ${
                 cloudSession
                   ? 'bg-[#EBF8F6] text-[#1F7A6F] border border-[#BBE5DF]'
                   : 'text-[#6B7280] hover:text-[#2B2D42] hover:bg-[#F5EDE4]'
@@ -2384,7 +2475,7 @@ export default function CareCompanionApp() {
               onClick={() => setShowAppSettingsSheet(true)}
               aria-label="開啟功能設定"
               title="功能設定"
-              className="inline-flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#2B2D42] hover:bg-[#F5EDE4] min-h-[44px] min-w-[40px] sm:min-w-[44px] shrink-0 transition-colors active:scale-95"
+              className="inline-flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#2B2D42] hover:bg-[#F5EDE4] min-h-[44px] min-w-[44px] shrink-0 transition-colors active:scale-95"
             >
               <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
             </button>

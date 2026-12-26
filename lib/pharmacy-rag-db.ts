@@ -24,18 +24,25 @@ export const KNOWLEDGE_CATEGORY_LABELS: Record<PharmacyKnowledgeCategory, string
 
 const PROHIBITED_RX_AD_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   {
-    pattern: /(處方藥.{0,6}(特價|折扣|買一送一|優惠|促銷|下殺)|買一送一.{0,6}處方)/i,
+    pattern:
+      /(處方藥|處方簽藥|慢箋藥品|管制藥品).{0,16}(特價|折扣|買一送一|優惠|促銷|下殺|免處方|代購|團購)|(特價|折扣|買一送一|優惠|促銷|下殺|免處方|代購|團購).{0,16}(處方藥|處方簽藥|慢箋藥品|管制藥品)/i,
     reason: '依據《藥事法》規定，禁止針對處方藥品進行廣告、促銷或折扣宣傳。',
   },
   {
-    pattern: /(安眠藥|鎮定劑|抗生素|類固醇|降血壓藥|降血糖藥).{0,8}(特價|折扣|免處方|代購|團購|促銷)/i,
+    pattern:
+      /(安眠藥|鎮定劑|抗生素|類固醇|降血壓藥|降血糖藥|降血脂藥|胰島素|抗凝血藥).{0,16}(特價|折扣|免處方|代購|團購|促銷|優惠|買一送一)|(特價|折扣|免處方|代購|團購|促銷|優惠|買一送一).{0,16}(安眠藥|鎮定劑|抗生素|類固醇|降血壓藥|降血糖藥|降血脂藥|胰島素|抗凝血藥)/i,
     reason: '涉及處方藥品推廣或促銷詞彙，本知識庫僅接受藥局服務與合法非處方照護用品上架。',
   },
   {
-    pattern: /(保證根治|百分百治癒|停藥也沒關係|替代醫師處方)/i,
+    pattern: /(保證根治|百分百治癒|停藥也沒關係|替代醫師處方|自行停藥)/i,
     reason: '內容包含誇大醫療療效或替代醫囑之字詞，不符合非醫療諮詢類知識庫合規規範。',
   },
 ];
+
+function normalizeForComplianceCheck(raw: string): string {
+  // Normalize fullwidth chars (NFKC) and collapse whitespace/punctuation so spaced evasion fails
+  return raw.normalize('NFKC').replace(/[\s\p{P}\p{S}_]+/gu, '');
+}
 
 interface KnowledgeDocRow {
   doc_id: string;
@@ -92,7 +99,7 @@ export async function listKnowledgeDocs(filters?: {
 }): Promise<PharmacyKnowledgeDoc[]> {
   const db = getCommerceDb();
   const includeGuide = filters?.includePlatformGuide ?? true;
-  const conditions: string[] = [];
+  const conditions: string[] = ['compliance_approved = 1'];
   const bindings: unknown[] = [];
 
   if (filters?.pharmacyId && filters.pharmacyId !== 'ALL') {
@@ -137,9 +144,12 @@ export async function addKnowledgeDoc(input: {
   | { ok: true; doc: PharmacyKnowledgeDoc }
   | { ok: false; error: string }
 > {
-  const title = input.title.trim();
-  const content = input.content.trim();
-  const priceOrOfferNote = input.priceOrOfferNote?.trim() || undefined;
+  const title = typeof input.title === 'string' ? input.title.trim() : '';
+  const content = typeof input.content === 'string' ? input.content.trim() : '';
+  const priceOrOfferNote =
+    typeof input.priceOrOfferNote === 'string' && input.priceOrOfferNote.trim()
+      ? input.priceOrOfferNote.trim()
+      : undefined;
 
   if (title.length < 2 || content.length < 8) {
     return {
@@ -147,8 +157,16 @@ export async function addKnowledgeDoc(input: {
       error: '請填寫完整的標題與詳細說明內容（至少 8 個字）。',
     };
   }
+  if (title.length > 120 || content.length > 2000) {
+    return {
+      ok: false,
+      error: '標題或內容超過長度上限，請精簡後再試。',
+    };
+  }
 
-  const combinedText = `${title} ${content} ${priceOrOfferNote ?? ''}`;
+  const combinedText = normalizeForComplianceCheck(
+    `${title}${content}${priceOrOfferNote ?? ''}`
+  );
   for (const rule of PROHIBITED_RX_AD_PATTERNS) {
     if (rule.pattern.test(combinedText)) {
       return { ok: false, error: `合規審查攔截：${rule.reason}` };
@@ -156,15 +174,29 @@ export async function addKnowledgeDoc(input: {
   }
 
   const partner = await getPharmacyById(input.pharmacyId);
-  const pharmacyName = partner?.name ?? '安康鄰里社區藥局（大安仁愛店）';
-  const district = partner?.district ?? '台北市大安區';
+  if (!partner) {
+    return {
+      ok: false,
+      error: '找不到所屬的合作藥局，無法新增知識庫內容。',
+    };
+  }
+  const pharmacyName = partner.name;
+  const district = partner.district;
   const docId = `KB-NEW-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   const updatedAt = new Date().toISOString();
+
+  const safeKeywords = Array.isArray(input.keywords)
+    ? input.keywords
+        .filter((k): k is string => typeof k === 'string')
+        .map((k) => k.trim())
+        .filter(Boolean)
+        .slice(0, 20)
+    : [];
 
   const autoKeywords = [
     ...new Set(
       [
-        ...(input.keywords ?? []),
+        ...safeKeywords,
         pharmacyName.slice(0, 4),
         district,
         KNOWLEDGE_CATEGORY_LABELS[input.category],
@@ -239,18 +271,19 @@ export async function addKnowledgeDoc(input: {
 
 export async function deleteKnowledgeDoc(
   docId: string,
-  pharmacyId?: string
+  pharmacyId: string
 ): Promise<boolean> {
+  const scopedPharmacyId = pharmacyId.trim();
+  if (!scopedPharmacyId) return false;
   const db = getCommerceDb();
-  const scopedPharmacyId = pharmacyId?.trim() || null;
   const result = await db
     .prepare(
       `DELETE FROM pharmacy_knowledge_docs
        WHERE doc_id = ?
          AND is_newly_uploaded = 1
-         AND (? IS NULL OR pharmacy_id = ?)`
+         AND pharmacy_id = ?`
     )
-    .bind(docId, scopedPharmacyId, scopedPharmacyId)
+    .bind(docId, scopedPharmacyId)
     .run();
 
   return (result.meta.changes ?? 0) > 0;

@@ -1,61 +1,123 @@
-import { NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import {
+  MAX_AUDIO_BYTES,
+  MAX_IMAGE_BYTES,
+  extractCleanBase64,
+  requireFamilyAiSession,
+} from '@/lib/ai-route-guard';
+import { isPlainObject, jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import {
   formatGeminiError,
+  GeminiTimeoutError,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
   isApiKeyError,
+  normalizeAudioMimeType,
   transcribeAudioToTraditionalText,
 } from '@/lib/gemini';
+import { getTodayDateStr } from '@/lib/nhi-calculator';
+import { normalizeImageMimeType } from '@/lib/prescription-ocr';
+import { MIN_RECORDED_AUDIO_BYTES } from '@/lib/voice-browser';
 import { toTraditionalChinese, toTraditionalChineseList } from '@/lib/zh-tw';
 import { AI_DISCLAIMER, NO_API_KEY_MESSAGE } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
-  try {
-    if (!hasConfiguredGeminiApiKey()) {
-      return NextResponse.json({
-        apiKeyMissing: true,
-        message: NO_API_KEY_MESSAGE,
-      });
-    }
-    const body = await request.json();
-    const {
-      audioBase64,
-      audioMimeType,
-      transcriptText,
-      photoBase64,
-      photoMimeType,
-      visitDate,
-      careeName,
-      hospitalName,
-      department,
-    } = body as {
-      audioBase64?: string;
-      audioMimeType?: string;
-      transcriptText?: string;
-      photoBase64?: string;
-      photoMimeType?: string;
-      visitDate?: string;
-      careeName?: string;
-      hospitalName?: string;
-      department?: string;
-    };
+  const auth = await requireFamilyAiSession(request);
+  if (!auth.ok) return auth.response;
 
-    if (!audioBase64 && (!transcriptText || !transcriptText.trim())) {
-      return NextResponse.json(
-        { error: '請先錄製陪診語音或輸入門診紀錄內容，再執行一鍵轉摘要。' },
-        { status: 400 }
+  const parsedBody = await parseJsonObject(request);
+  if (!parsedBody.ok) return parsedBody.response;
+
+  const rawAudio =
+    typeof parsedBody.data.audioBase64 === 'string'
+      ? parsedBody.data.audioBase64
+      : '';
+  const rawTranscript =
+    typeof parsedBody.data.transcriptText === 'string'
+      ? parsedBody.data.transcriptText.trim().slice(0, 15_000)
+      : '';
+  const rawPhoto =
+    typeof parsedBody.data.photoBase64 === 'string'
+      ? parsedBody.data.photoBase64
+      : '';
+  const rawPhotoMime =
+    typeof parsedBody.data.photoMimeType === 'string'
+      ? parsedBody.data.photoMimeType.trim().toLowerCase()
+      : '';
+  const rawAudioMime =
+    typeof parsedBody.data.audioMimeType === 'string'
+      ? parsedBody.data.audioMimeType
+      : undefined;
+
+  if (!rawAudio && !rawTranscript) {
+    return jsonNoStore(
+      { error: '請先錄製陪診語音或輸入門診紀錄內容，再執行一鍵轉摘要。' },
+      { status: 400 }
+    );
+  }
+
+  const cleanAudio = rawAudio ? extractCleanBase64(rawAudio) : '';
+  if (cleanAudio) {
+    const audioBytes = Buffer.from(cleanAudio, 'base64').byteLength;
+    if (audioBytes > MAX_AUDIO_BYTES) {
+      return jsonNoStore(
+        { error: '錄音檔案超過上限（10 MB），請縮短錄音後再試。' },
+        { status: 413 }
       );
     }
+    if (audioBytes < MIN_RECORDED_AUDIO_BYTES && !rawTranscript) {
+      return jsonNoStore(
+        { error: '錄音時間過短，請重新錄製或改以文字輸入重點。' },
+        { status: 422 }
+      );
+    }
+  }
 
-    let finalTranscript = toTraditionalChinese((transcriptText ?? '').trim());
+  const cleanPhoto = rawPhoto ? extractCleanBase64(rawPhoto) : '';
+  if (cleanPhoto && Buffer.from(cleanPhoto, 'base64').byteLength > MAX_IMAGE_BYTES) {
+    return jsonNoStore(
+      { error: '單據照片超過上限（6 MB），請壓縮後再上傳。' },
+      { status: 413 }
+    );
+  }
 
-    if (audioBase64) {
+  if (!hasConfiguredGeminiApiKey()) {
+    return jsonNoStore(
+      {
+        aiConnected: false,
+        apiKeyMissing: true,
+        message: NO_API_KEY_MESSAGE,
+      },
+      { status: 503 }
+    );
+  }
+
+  const visitDate =
+    typeof parsedBody.data.visitDate === 'string'
+      ? parsedBody.data.visitDate.trim().slice(0, 20)
+      : '';
+  const careeName =
+    typeof parsedBody.data.careeName === 'string'
+      ? parsedBody.data.careeName.trim().slice(0, 64)
+      : '就醫者';
+  const hospitalName =
+    typeof parsedBody.data.hospitalName === 'string'
+      ? parsedBody.data.hospitalName.trim().slice(0, 80)
+      : '';
+  const department =
+    typeof parsedBody.data.department === 'string'
+      ? parsedBody.data.department.trim().slice(0, 60)
+      : '';
+
+  try {
+    let finalTranscript = toTraditionalChinese(rawTranscript);
+
+    if (cleanAudio) {
       const sttText = await transcribeAudioToTraditionalText({
-        audioBase64,
-        mimeType: audioMimeType || 'audio/webm',
+        audioBase64: cleanAudio,
+        mimeType: normalizeAudioMimeType(rawAudioMime),
         prompt:
           '請仔細聆聽這段台灣門診陪診錄音（包含台灣國語、台語／閩南語或國台語夾雜），準確理解語意並忠實轉寫為「台灣繁體中文（正體中文）」，保留醫師交代、用藥名稱、劑量調整與任何提及的下次回診日期或相對時間（如兩週後、下個月同天）。嚴禁輸出任何簡體字。',
       });
@@ -67,18 +129,18 @@ export async function POST(request: Request) {
     }
 
     if (!finalTranscript) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: '無法從錄音中擷取有效文字，請重新錄製或手動補充重點。' },
         { status: 422 }
       );
     }
 
-    const anchorDate = visitDate || new Date().toISOString().slice(0, 10);
+    const anchorDate = visitDate || getTodayDateStr();
     const extractionPrompt = `你是台灣家庭陪診摘要與回診日偵測助理。請根據以下陪診紀錄文字（及若有檢附單據照片），產出清楚、讓未到場家人一眼看懂的結構化陪診摘要，並精準偵測是否提及「下次回診日期」。
 
 【本次看診基準日期】${anchorDate}
-【就醫者】${careeName ?? '就醫者'}
-【院所科別】${hospitalName ?? ''} ${department ?? ''}
+【就醫者】${careeName || '就醫者'}
+【院所科別】${hospitalName} ${department}
 【陪診逐字紀錄】
 ${finalTranscript}
 
@@ -93,11 +155,11 @@ ${finalTranscript}
       | { inlineData: { mimeType: string; data: string } }
     > = [{ text: extractionPrompt }];
 
-    if (photoBase64 && photoMimeType?.startsWith('image/')) {
+    if (cleanPhoto && rawPhotoMime.startsWith('image/')) {
       parts.unshift({
         inlineData: {
-          mimeType: photoMimeType,
-          data: photoBase64,
+          mimeType: normalizeImageMimeType(rawPhotoMime),
+          data: cleanPhoto,
         },
       });
     }
@@ -161,27 +223,51 @@ ${finalTranscript}
       },
     });
 
-    const parsed = JSON.parse((summaryResponse.text ?? '{}').trim());
-    const detected = Boolean(parsed.nextVisitDetected && parsed.candidateDate);
+    let parsed: Record<string, unknown> = {};
+    try {
+      const candidate: unknown = JSON.parse((summaryResponse.text ?? '{}').trim());
+      if (isPlainObject(candidate)) parsed = candidate;
+    } catch {
+      return jsonNoStore(
+        {
+          aiConnected: false,
+          apiKeyMissing: false,
+          error: 'AI 回傳格式異常，請稍後再試一次。',
+        },
+        { status: 502 }
+      );
+    }
+
+    const candidateDate =
+      typeof parsed.candidateDate === 'string' ? parsed.candidateDate.trim() : '';
+    const detected = Boolean(parsed.nextVisitDetected && candidateDate);
     const normalizedExpr =
       parsed.dateExpressionType === 'EXACT_DATE' ||
       parsed.dateExpressionType === 'RELATIVE_DATE_CONVERTED'
         ? parsed.dateExpressionType
         : null;
-    const validSlot = ['MORNING', 'AFTERNOON', 'EVENING', 'UNSPECIFIED'].includes(
-      parsed.candidateTimeSlot
-    )
-      ? parsed.candidateTimeSlot
-      : 'UNSPECIFIED';
+    const validSlot =
+      typeof parsed.candidateTimeSlot === 'string' &&
+      ['MORNING', 'AFTERNOON', 'EVENING', 'UNSPECIFIED'].includes(
+        parsed.candidateTimeSlot
+      )
+        ? parsed.candidateTimeSlot
+        : 'UNSPECIFIED';
 
-    return NextResponse.json({
+    return jsonNoStore({
       aiConnected: true,
       transcript: toTraditionalChinese(finalTranscript),
       structuredSummary: {
-        visitHighlights: toTraditionalChineseList(parsed.visitHighlights),
-        doctorInstructions: toTraditionalChineseList(parsed.doctorInstructions),
+        visitHighlights: toTraditionalChineseList(
+          Array.isArray(parsed.visitHighlights) ? parsed.visitHighlights : []
+        ),
+        doctorInstructions: toTraditionalChineseList(
+          Array.isArray(parsed.doctorInstructions) ? parsed.doctorInstructions : []
+        ),
         medicationAndFollowUpNotes: toTraditionalChineseList(
-          parsed.medicationAndFollowUpNotes
+          Array.isArray(parsed.medicationAndFollowUpNotes)
+            ? parsed.medicationAndFollowUpNotes
+            : []
         ),
       },
       nextVisitDetection: {
@@ -191,7 +277,7 @@ ${finalTranscript}
           detected && parsed.rawSpeechExcerpt
             ? toTraditionalChinese(String(parsed.rawSpeechExcerpt))
             : null,
-        candidateDate: detected ? parsed.candidateDate : null,
+        candidateDate: detected ? candidateDate : null,
         candidateTimeSlot: detected ? validSlot : null,
         actionRequired: detected
           ? 'CONFIRM_DETECTED_DATE'
@@ -201,8 +287,18 @@ ${finalTranscript}
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
+    if (err instanceof GeminiTimeoutError) {
+      return jsonNoStore(
+        {
+          aiConnected: false,
+          apiKeyMissing: false,
+          error: 'AI 看診重點整理逾時，請稍後再試一次。',
+        },
+        { status: 504 }
+      );
+    }
     if (isApiKeyError(err)) {
-      return NextResponse.json(
+      return jsonNoStore(
         {
           aiConnected: false,
           apiKeyMissing: true,
@@ -211,7 +307,7 @@ ${finalTranscript}
         { status: 503 }
       );
     }
-    return NextResponse.json(
+    return jsonNoStore(
       {
         aiConnected: false,
         apiKeyMissing: false,

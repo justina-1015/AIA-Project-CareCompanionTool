@@ -114,30 +114,79 @@ export function createEmptyFamilyState(): CloudFamilyStatePayload {
   };
 }
 
+import { utf8ByteLength } from './api-utils';
+
+export class PayloadTooLargeError extends Error {
+  constructor(message = '家庭同步資料超過單筆上限（900 KB），請移除過大附件後再試。') {
+    super(message);
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+export class InvalidFamilyStateError extends Error {
+  constructor(message = '家庭同步資料格式不正確。') {
+    super(message);
+    this.name = 'InvalidFamilyStateError';
+  }
+}
+
+export function isValidFamilyStateShape(raw: unknown): raw is Partial<CloudFamilyStatePayload> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const obj = raw as Record<string, unknown>;
+  return (
+    Array.isArray(obj.carees) &&
+    Array.isArray(obj.observations) &&
+    Array.isArray(obj.visits) &&
+    Array.isArray(obj.prescriptions) &&
+    Array.isArray(obj.notifications) &&
+    Array.isArray(obj.claimedCoupons)
+  );
+}
+
 function sanitizeIncomingState(
   raw: unknown,
-  fallbackUserId: string
+  fallbackUserId: string,
+  targetFamilyId?: string
 ): CloudFamilyStatePayload {
-  const obj = (raw && typeof raw === 'object' ? raw : {}) as Partial<CloudFamilyStatePayload>;
-  const carees = Array.isArray(obj.carees)
-    ? obj.carees.map((c) => {
-        const authIds = Array.isArray(c.authorizedUserIds)
-          ? [...new Set([...c.authorizedUserIds, fallbackUserId])]
-          : [fallbackUserId];
-        return {
-          ...c,
-          authorizedUserIds: authIds,
-        };
-      })
-    : [];
+  if (!isValidFamilyStateShape(raw)) {
+    throw new InvalidFamilyStateError();
+  }
+  const obj = raw;
+  const carees = (obj.carees as unknown[])
+    .filter((c): c is Caree => Boolean(c) && typeof c === 'object' && !Array.isArray(c))
+    .map((c) => {
+      const authIds = Array.isArray(c.authorizedUserIds)
+        ? [
+            ...new Set([
+              ...c.authorizedUserIds.filter((id): id is string => typeof id === 'string'),
+              fallbackUserId,
+            ]),
+          ]
+        : [fallbackUserId];
+      return {
+        ...c,
+        ...(targetFamilyId ? { familyId: targetFamilyId } : {}),
+        authorizedUserIds: authIds,
+      };
+    });
 
   return {
     carees,
-    observations: Array.isArray(obj.observations) ? obj.observations : [],
-    visits: Array.isArray(obj.visits) ? obj.visits : [],
-    prescriptions: Array.isArray(obj.prescriptions) ? obj.prescriptions : [],
-    notifications: Array.isArray(obj.notifications) ? obj.notifications : [],
-    claimedCoupons: Array.isArray(obj.claimedCoupons) ? obj.claimedCoupons : [],
+    observations: (obj.observations as unknown[]).filter(
+      (x): x is DailyObservation => Boolean(x) && typeof x === 'object' && !Array.isArray(x)
+    ),
+    visits: (obj.visits as unknown[]).filter(
+      (x): x is VisitSchedule => Boolean(x) && typeof x === 'object' && !Array.isArray(x)
+    ),
+    prescriptions: (obj.prescriptions as unknown[]).filter(
+      (x): x is Prescription => Boolean(x) && typeof x === 'object' && !Array.isArray(x)
+    ),
+    notifications: (obj.notifications as unknown[]).filter(
+      (x): x is FamilyNotification => Boolean(x) && typeof x === 'object' && !Array.isArray(x)
+    ),
+    claimedCoupons: (obj.claimedCoupons as unknown[]).filter(
+      (x): x is ClaimedAttribution => Boolean(x) && typeof x === 'object' && !Array.isArray(x)
+    ),
     activeCareeId:
       typeof obj.activeCareeId === 'string' && obj.activeCareeId
         ? obj.activeCareeId
@@ -279,19 +328,23 @@ export async function registerUserAndFamily(input: {
   | { ok: true; sessionToken: string; bundle: CloudFamilyBundle }
   | { ok: false; status: number; error: string }
 > {
-  const email = input.email.trim().toLowerCase();
-  const displayName = input.displayName.trim();
-  const password = input.password;
-  const inviteCode = input.inviteCode?.trim().toUpperCase();
+  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  const displayName =
+    typeof input.displayName === 'string' ? input.displayName.trim() : '';
+  const password = typeof input.password === 'string' ? input.password : '';
+  const inviteCode =
+    typeof input.inviteCode === 'string' && input.inviteCode.trim()
+      ? input.inviteCode.trim().toUpperCase()
+      : undefined;
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return { ok: false, status: 400, error: '請輸入有效的 Email 格式。' };
   }
   if (displayName.length < 1 || displayName.length > 32) {
     return { ok: false, status: 400, error: '請輸入 1–32 字的顯示姓名。' };
   }
-  if (password.length < 8) {
-    return { ok: false, status: 400, error: '密碼長度請至少 8 個字元。' };
+  if (password.length < 8 || password.length > 128) {
+    return { ok: false, status: 400, error: '密碼長度請介於 8 至 128 個字元。' };
   }
 
   const db = getHealthDb();
@@ -365,38 +418,69 @@ export async function registerUserAndFamily(input: {
         .bind(tokenHash, userId, familyId, expiresAt, now),
     ];
 
+    await db.batch(statements);
+
+    // 樂觀鎖更新既有被照護者授權名單：避免覆寫同時進行的家庭編輯
     if (stateRow) {
-      const currentState = parseFamilyStateJson(stateRow.state_json);
-      const updatedCarees = currentState.carees.map((c) => ({
-        ...c,
-        authorizedUserIds: [...new Set([...(c.authorizedUserIds ?? []), userId])],
-      }));
-      const nextState: CloudFamilyStatePayload = {
-        ...currentState,
-        carees: updatedCarees,
-      };
-      statements.push(
-        db
+      let currentRow: FamilyStateRow | null = stateRow;
+      for (let attempt = 0; attempt < 3 && currentRow; attempt++) {
+        const currentState = parseFamilyStateJson(currentRow.state_json);
+        const updatedCarees = currentState.carees.map((c) => ({
+          ...c,
+          authorizedUserIds: [...new Set([...(c.authorizedUserIds ?? []), userId])],
+        }));
+        const nextState: CloudFamilyStatePayload = {
+          ...currentState,
+          carees: updatedCarees,
+        };
+        const updated = await db
           .prepare(
             `UPDATE family_states
              SET state_json = ?, version = version + 1, updated_by_user_id = ?, updated_by_name = ?, updated_at = ?
-             WHERE family_id = ?`
+             WHERE family_id = ? AND version = ?
+             RETURNING version`
           )
-          .bind(JSON.stringify(nextState), userId, displayName, now, familyId)
-      );
+          .bind(
+            JSON.stringify(nextState),
+            userId,
+            displayName,
+            now,
+            familyId,
+            currentRow.version
+          )
+          .first<{ version: number }>();
+        if (updated) break;
+        currentRow = await db
+          .prepare('SELECT * FROM family_states WHERE family_id = ?')
+          .bind(familyId)
+          .first<FamilyStateRow>();
+      }
     }
 
-    await db.batch(statements);
     await writeAuditLog({ familyId, userId, action: 'JOIN_FAMILY' });
   } else {
     familyId = `fam-${crypto.randomUUID().slice(0, 12)}`;
-    familyName = input.familyName?.trim() || `${displayName}的家庭`;
+    const rawFamilyName =
+      typeof input.familyName === 'string' ? input.familyName.trim() : '';
+    if (rawFamilyName.length > 64) {
+      return { ok: false, status: 400, error: '家庭名稱請勿超過 64 個字元。' };
+    }
+    familyName = rawFamilyName || `${displayName}的家庭`;
     familyInviteCode = generateInviteCode();
     role = 'PRIMARY_CAREGIVER';
 
-    const initialState = input.initialState
-      ? sanitizeIncomingState(input.initialState, userId)
-      : createEmptyFamilyState();
+    let initialState: CloudFamilyStatePayload;
+    if (input.initialState !== undefined && input.initialState !== null) {
+      if (!isValidFamilyStateShape(input.initialState)) {
+        return { ok: false, status: 400, error: '匯入的家庭資料格式不正確。' };
+      }
+      initialState = sanitizeIncomingState(input.initialState, userId, familyId);
+      if (utf8ByteLength(JSON.stringify(initialState)) > 900_000) {
+        return { ok: false, status: 413, error: '匯入的家庭資料超過上限（900 KB）。' };
+      }
+    } else {
+      initialState = createEmptyFamilyState();
+    }
 
     // 若匯入本機示範資料，將原有示範照護對象與優惠券歸戶給新建立的主帳號
     if (input.initialState && initialState.carees.length > 0) {
@@ -465,11 +549,11 @@ export async function authenticateUser(input: {
   | { ok: true; sessionToken: string; bundle: CloudFamilyBundle }
   | { ok: false; status: number; error: string }
 > {
-  const email = input.email.trim().toLowerCase();
-  const password = input.password;
+  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  const password = typeof input.password === 'string' ? input.password : '';
 
-  if (!email || !password) {
-    return { ok: false, status: 400, error: '請輸入 Email 與密碼。' };
+  if (!email || !password || email.length > 254 || password.length > 128) {
+    return { ok: false, status: 400, error: '請輸入有效的 Email 與密碼。' };
   }
 
   const db = getHealthDb();
@@ -487,6 +571,8 @@ export async function authenticateUser(input: {
     .first<UserAuthRow>();
 
   if (!userRow) {
+    // 執行虛擬 PBKDF2 雜湊比對以降低帳號列舉的時序側通道風險
+    await verifyPassword(password, '0'.repeat(64), '0'.repeat(32), 100_000);
     await writeAuditLog({ action: 'LOGIN_FAILED' });
     return { ok: false, status: 401, error: '帳號或密碼錯誤。' };
   }
@@ -602,10 +688,10 @@ export async function saveFamilyStateWithVersion(params: {
     }
 > {
   const db = getHealthDb();
-  const sanitized = sanitizeIncomingState(params.state, params.userId);
+  const sanitized = sanitizeIncomingState(params.state, params.userId, params.familyId);
   const jsonPayload = JSON.stringify(sanitized);
-  if (jsonPayload.length > 900_000) {
-    throw new Error('家庭同步資料超過單筆上限（900 KB），請移除過大附件後再試。');
+  if (utf8ByteLength(jsonPayload) > 900_000) {
+    throw new PayloadTooLargeError();
   }
 
   const now = new Date().toISOString();

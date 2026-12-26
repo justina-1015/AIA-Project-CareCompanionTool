@@ -11,8 +11,17 @@ const cachedClients = new Map<string, GoogleGenAI>();
 const authCooldownUntil = new Map<string, number>();
 const AUTH_COOLDOWN_MS = 2 * 60 * 1000;
 
+function shortKeyFingerprint(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${value.length}:${(hash >>> 0).toString(16)}`;
+}
+
 function getCredentialKey(cred: GeminiCredentialCandidate): string {
-  return `${cred.source}:${cred.vertexai ? 'vertex' : 'std'}:${cred.apiKey.length}`;
+  return `${cred.source}:${cred.vertexai ? 'vertex' : 'std'}:${shortKeyFingerprint(cred.apiKey)}`;
 }
 
 function markCredentialAuthFailed(cred: GeminiCredentialCandidate): void {
@@ -232,11 +241,15 @@ export function buildTextTargetsForCredential(
  * - 預設優先呼叫標準 Gemini API 穩定快速模型 gemini-3.5-flash-lite，備援 gemini-4-hydrogen / gemini-2.5-flash
  * - 若某一憑證或端點模式全數 401/403/404，自動繼續嘗試下一個憑證候選（例如 Vertex AI Express 備援）
  */
+export const DEFAULT_TEXT_TIMEOUT_MS = 25_000;
+
 export async function generateContentWithRetry(
   params: Omit<GenerateContentParameters, 'model'> & {
     primaryModel?: string;
     fallbackModels?: string[];
     apiVersion?: 'v1beta';
+    timeoutMs?: number;
+    abortSignal?: AbortSignal;
   }
 ): Promise<GenerateContentResponse> {
   const credentials = resolveGeminiCredentials();
@@ -248,6 +261,8 @@ export async function generateContentWithRetry(
     primaryModel = 'gemini-3.5-flash-lite',
     fallbackModels = ['gemini-4-hydrogen'],
     apiVersion,
+    timeoutMs = DEFAULT_TEXT_TIMEOUT_MS,
+    abortSignal,
     config,
     ...rest
   } = params;
@@ -264,8 +279,11 @@ export async function generateContentWithRetry(
     let shouldTryNextCredential = false;
 
     for (const target of targets) {
+      if (abortSignal?.aborted) {
+        throw new GeminiTimeoutError(timeoutMs);
+      }
       const ai = getGeminiClientForCredential(cred, target.ver);
-      const mergedConfig = target.lowThinking
+      const baseConfig = target.lowThinking
         ? {
             ...config,
             thinkingConfig: {
@@ -276,14 +294,35 @@ export async function generateContentWithRetry(
         : config;
 
       for (let attempt = 0; attempt < 2; attempt++) {
+        if (abortSignal?.aborted) {
+          throw new GeminiTimeoutError(timeoutMs);
+        }
+        const attemptController = new AbortController();
+        const onCallerAbort = () => attemptController.abort();
+        if (abortSignal) {
+          abortSignal.addEventListener('abort', onCallerAbort, { once: true });
+        }
+        const mergedConfig = {
+          ...baseConfig,
+          abortSignal: attemptController.signal,
+        };
         try {
-          return await ai.models.generateContent({
-            ...rest,
-            model: target.model,
-            ...(mergedConfig ? { config: mergedConfig } : {}),
-          });
+          return await withTimeout(
+            ai.models.generateContent({
+              ...rest,
+              model: target.model,
+              config: mergedConfig,
+            }),
+            timeoutMs,
+            () => attemptController.abort()
+          );
         } catch (err) {
           lastError = err;
+          if (err instanceof GeminiTimeoutError || abortSignal?.aborted) {
+            throw err instanceof GeminiTimeoutError
+              ? err
+              : new GeminiTimeoutError(timeoutMs);
+          }
           console.error(
             `[Gemini generateContent] cred=${cred.source}(${cred.vertexai ? 'vertex' : 'std'}) model=${target.model} ver=${target.ver ?? 'default'} attempt=${attempt + 1} failed:`,
             err instanceof Error
@@ -308,6 +347,10 @@ export async function generateContentWithRetry(
             break;
           }
           throw err;
+        } finally {
+          if (abortSignal) {
+            abortSignal.removeEventListener('abort', onCallerAbort);
+          }
         }
       }
 
@@ -573,5 +616,5 @@ export function formatGeminiError(err: unknown, fallbackMessage: string): string
   if (raw.startsWith('{') && raw.includes('"error"')) {
     return fallbackMessage;
   }
-  return raw || fallbackMessage;
+  return fallbackMessage;
 }
