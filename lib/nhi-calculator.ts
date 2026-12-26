@@ -1,7 +1,27 @@
 import type { AgeGroup, Caree, RefillPeriod, VisitSchedule } from './types';
 
+const TAIPEI_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const TAIPEI_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 export function addDays(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+    return getTodayDateStr();
+  }
   const dt = new Date(Date.UTC(y, m - 1, d + days));
   const yyyy = dt.getUTCFullYear();
   const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
@@ -10,18 +30,18 @@ export function addDays(dateStr: string, days: number): string {
 }
 
 export function getTodayDateStr(): string {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Taipei',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  return formatter.format(new Date());
+  return TAIPEI_DATE_FORMATTER.format(new Date());
 }
 
 export function daysBetween(fromDateStr: string, toDateStr: string): number {
   const [y1, m1, d1] = fromDateStr.split('-').map(Number);
   const [y2, m2, d2] = toDateStr.split('-').map(Number);
+  if (
+    !Number.isFinite(y1) || !Number.isFinite(m1) || !Number.isFinite(d1) ||
+    !Number.isFinite(y2) || !Number.isFinite(m2) || !Number.isFinite(d2)
+  ) {
+    return 0;
+  }
   const utc1 = Date.UTC(y1, m1 - 1, d1);
   const utc2 = Date.UTC(y2, m2 - 1, d2);
   return Math.round((utc2 - utc1) / (1000 * 60 * 60 * 24));
@@ -206,15 +226,7 @@ export function formatDateTimeTw(isoStr: string | null): string {
   const d = new Date(isoStr);
   if (Number.isNaN(d.getTime())) return isoStr;
   try {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Taipei',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).formatToParts(d);
+    const parts = TAIPEI_DATETIME_FORMATTER.formatToParts(d);
     const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00';
     return `${get('year')}/${get('month')}/${get('day')} ${get('hour')}:${get('minute')}`;
   } catch {
@@ -231,5 +243,22 @@ export function createEntityId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID().slice(0, 12)}`;
   }
-  return `${prefix}-${Math.random().toString(36).slice(2, 12)}`;
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+    return `${prefix}-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * 產生高熵 6 位數字配對碼（使用 crypto.getRandomValues，避免從 hex 過濾補 '7'）
+ */
+export function generateSixDigitLinkCode(): string {
+  const bytes = new Uint32Array(1);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+    return String(100000 + (bytes[0] % 900000));
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
 }

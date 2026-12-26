@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Baby,
@@ -228,8 +228,11 @@ export default function AddOrLinkCareeSheet({
     resetAndClose();
   };
 
+  const submittingCreateRef = useRef(false);
+
   const handleSubmitCreate = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingCreateRef.current) return;
     setCreateError(null);
 
     if (selectedCategory === 'SELF' && existingSelfCaree) {
@@ -272,6 +275,11 @@ export default function AddOrLinkCareeSheet({
       setCreateError('請輸入居住地址，以便系統自動比對鄰近合作藥局。');
       return;
     }
+
+    submittingCreateRef.current = true;
+    window.setTimeout(() => {
+      submittingCreateRef.current = false;
+    }, 350);
 
     const isSelfProfile = selectedCategory === 'SELF';
     const resolvedType: CareeType =

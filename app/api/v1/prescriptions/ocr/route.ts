@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import {
-  formatGeminiError,
+  classifyGeminiErrorStatus,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
 } from '@/lib/gemini';
 import {
   MAX_PRESCRIPTION_OCR_IMAGES,
@@ -136,15 +135,21 @@ export async function POST(request: Request) {
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
-    if (isApiKeyError(err)) {
-      return NextResponse.json(
-        { apiKeyMissing: true, error: NO_API_KEY_MESSAGE },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      '單據辨識暫時失敗，請改以手動輸入。'
+    );
     return NextResponse.json(
-      { error: formatGeminiError(err, '單據辨識暫時失敗，請改以手動輸入。') },
-      { status: 500 }
+      {
+        ...(classified.isApiKeyMissing ? { apiKeyMissing: true } : {}),
+        error: classified.message,
+      },
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import {
-  formatGeminiError,
+  classifyGeminiErrorStatus,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
   transcribeAudioToTraditionalText,
 } from '@/lib/gemini';
 import { toTraditionalChinese, toTraditionalChineseList } from '@/lib/zh-tw';
@@ -201,23 +200,23 @@ ${finalTranscript}
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
-    if (isApiKeyError(err)) {
-      return NextResponse.json(
-        {
-          aiConnected: false,
-          apiKeyMissing: true,
-          message: NO_API_KEY_MESSAGE,
-        },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      'AI 看診重點整理暫時無法回應，請稍後再試一次。'
+    );
     return NextResponse.json(
       {
         aiConnected: false,
-        apiKeyMissing: false,
-        error: formatGeminiError(err, 'AI 看診重點整理暫時無法回應，請稍後再試一次。'),
+        apiKeyMissing: Boolean(classified.isApiKeyMissing),
+        error: classified.message,
+        ...(classified.isApiKeyMissing ? { message: classified.message } : {}),
       },
-      { status: 502 }
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

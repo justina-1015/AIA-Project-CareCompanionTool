@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import {
-  formatGeminiError,
+  classifyGeminiErrorStatus,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
 } from '@/lib/gemini';
 import { toTraditionalChinese } from '@/lib/zh-tw';
 import { AI_DISCLAIMER, NO_API_KEY_MESSAGE } from '@/lib/types';
@@ -104,23 +103,23 @@ ${
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
-    if (isApiKeyError(err)) {
-      return NextResponse.json(
-        {
-          aiConnected: false,
-          apiKeyMissing: true,
-          message: NO_API_KEY_MESSAGE,
-        },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      '提問清單微調暫時無法回應，請稍後再試一次。'
+    );
     return NextResponse.json(
       {
         aiConnected: false,
-        apiKeyMissing: false,
-        error: formatGeminiError(err, '提問清單微調暫時無法回應，請稍後再試一次。'),
+        apiKeyMissing: Boolean(classified.isApiKeyMissing),
+        error: classified.message,
+        ...(classified.isApiKeyMissing ? { message: classified.message } : {}),
       },
-      { status: 502 }
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

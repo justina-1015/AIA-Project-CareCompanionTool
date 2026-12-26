@@ -59,6 +59,7 @@ export default function FloatingPharmacyHelper({
   const [showFaqs, setShowFaqs] = useState(true);
   const [inputFocused, setInputFocused] = useState(false);
   const nextIdRef = useRef(1);
+  const submittingRef = useRef(false);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
   const [messages, setMessages] = useState<HelperMessage[]>([
@@ -83,9 +84,10 @@ export default function FloatingPharmacyHelper({
   }, [open, messages.length, loading, onOpenChange]);
 
   const submitQuestion = async (rawText: string) => {
-    const trimmed = rawText.trim();
-    if (!trimmed || loading) return;
+    const trimmed = rawText.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '').trim();
+    if (!trimmed || loading || submittingRef.current) return;
 
+    submittingRef.current = true;
     setError(null);
     setQuestion('');
     setShowFaqs(false);
@@ -95,7 +97,7 @@ export default function FloatingPharmacyHelper({
       role: 'user',
       text: trimmed,
     };
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [...prev, userMsg].slice(-50));
     setLoading(true);
 
     try {
@@ -125,7 +127,7 @@ export default function FloatingPharmacyHelper({
         isMedicalRedirect: data.isMedicalRedirect,
         suggestedFollowUps: data.suggestedFollowUps ?? [],
       };
-      setMessages((prev) => [...prev, botMsg]);
+      setMessages((prev) => [...prev, botMsg].slice(-50));
     } catch (err) {
       setError(
         isAbortOrTimeoutError(err)
@@ -135,6 +137,7 @@ export default function FloatingPharmacyHelper({
             : '查詢藥局小幫手時發生錯誤，請稍後再試。'
       );
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

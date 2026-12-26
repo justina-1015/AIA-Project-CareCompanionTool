@@ -152,15 +152,40 @@ export function loadPersistedAppState(): HydratedAppState | null {
   }
 }
 
+export interface SaveStorageResult {
+  ok: boolean;
+  quotaExceeded?: boolean;
+  error?: string;
+}
+
 /**
- * 單一職責：將應用程式狀態安全寫入瀏覽器 localStorage
+ * 單一職責：將應用程式狀態安全寫入瀏覽器 localStorage，並回報空間不足或寫入失敗
  */
-export function savePersistedAppState(snapshot: PersistedAppState): void {
-  if (typeof window === 'undefined') return;
+export function savePersistedAppState(
+  snapshot: PersistedAppState,
+  preSerialized?: string
+): SaveStorageResult {
+  if (typeof window === 'undefined') return { ok: true };
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-  } catch {
-    // Ignore storage quota or private-browsing restrictions
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      preSerialized ?? JSON.stringify(snapshot)
+    );
+    return { ok: true };
+  } catch (err) {
+    const isQuota =
+      err instanceof DOMException &&
+      (err.name === 'QuotaExceededError' ||
+        err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        err.code === 22 ||
+        err.code === 1014);
+    return {
+      ok: false,
+      quotaExceeded: isQuota,
+      error: isQuota
+        ? '瀏覽器本機儲存空間已滿（約 5 MB），部分紀錄可能無法暫存在此裝置，請清理舊離線項目或同步至雲端。'
+        : '本機儲存暫時失敗（可能是無痕模式限制）。',
+    };
   }
 }
 

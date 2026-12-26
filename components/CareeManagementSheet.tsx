@@ -42,6 +42,13 @@ export default function CareeManagementSheet({
 }: CareeManagementSheetProps) {
   const [copyState, setCopyState] = useState<'idle' | 'ok' | 'error'>('idle');
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const copyTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   if (!caree) return null;
 
@@ -67,14 +74,22 @@ export default function CareeManagementSheet({
       try {
         await navigator.clipboard.writeText(caree.careeLinkCode);
         setCopyState('ok');
-        window.setTimeout(() => setCopyState('idle'), 2200);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          copyTimerRef.current = null;
+          setCopyState('idle');
+        }, 2200);
         return;
       } catch {
         // Fallback below
       }
     }
     setCopyState('error');
-    window.setTimeout(() => setCopyState('idle'), 3000);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopyState('idle');
+    }, 3000);
   };
 
   const handleClose = () => {

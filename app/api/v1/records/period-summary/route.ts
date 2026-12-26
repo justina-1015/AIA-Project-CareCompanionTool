@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import {
-  formatGeminiError,
+  classifyGeminiErrorStatus,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
   withTimeout,
 } from '@/lib/gemini';
 import {
@@ -136,26 +135,22 @@ ${formattedLines}
       aiDisclaimer: '※ AI 輔助整理日常紀錄，不構成醫療診斷，請以醫師指示為準',
     });
   } catch (err) {
-    if (isApiKeyError(err)) {
-      return NextResponse.json(
-        {
-          aiConnected: false,
-          apiKeyMissing: true,
-          error: NO_API_KEY_MESSAGE,
-        },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      'AI 期間狀態整理暫時無法回應，請稍後再試一次。'
+    );
     return NextResponse.json(
       {
         aiConnected: false,
-        apiKeyMissing: false,
-        error: formatGeminiError(
-          err,
-          'AI 期間狀態整理暫時無法回應，請稍後再試一次。'
-        ),
+        apiKeyMissing: Boolean(classified.isApiKeyMissing),
+        error: classified.message,
       },
-      { status: 502 }
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

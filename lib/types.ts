@@ -273,8 +273,14 @@ export interface OfflineQueueItem {
   createdAt: string;
   type: 'OBSERVATION' | 'PRE_VISIT_CONFIRM' | 'POST_VISIT_AUDIO';
   careeId: string;
+  ownerUserId?: string;
   label: string;
   payload: Record<string, unknown>;
+  audioBlobKey?: string;
+  attempts?: number;
+  nextRetryAt?: number;
+  failedPermanent?: boolean;
+  lastError?: string;
 }
 
 export type ClinicSubTab = 'pre-visit' | 'visit-day' | 'summaries';

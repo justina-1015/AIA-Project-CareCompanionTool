@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
-  formatGeminiError,
-  GeminiTimeoutError,
+  classifyGeminiErrorStatus,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
   normalizeAudioMimeType,
   STT_REQUEST_TIMEOUT_MS,
   transcribeAudioToTraditionalText,
@@ -93,32 +91,22 @@ export async function POST(request: Request) {
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
-    if (err instanceof GeminiTimeoutError) {
-      return NextResponse.json(
-        {
-          timedOut: true,
-          error: formatGeminiError(
-            err,
-            '語音辨識逾時（超過 15 秒），請稍後再試或改以打字記錄。'
-          ),
-        },
-        { status: 504 }
-      );
-    }
-    if (isApiKeyError(err)) {
-      return NextResponse.json(
-        { apiKeyMissing: true, error: NO_API_KEY_MESSAGE },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      '語音轉文字服務暫時異常，請稍後再試或改以打字記錄。'
+    );
     return NextResponse.json(
       {
-        error: formatGeminiError(
-          err,
-          '語音轉文字服務暫時異常，請稍後再試或改以打字記錄。'
-        ),
+        ...(classified.isTimeout ? { timedOut: true } : {}),
+        ...(classified.isApiKeyMissing ? { apiKeyMissing: true } : {}),
+        error: classified.message,
       },
-      { status: 500 }
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

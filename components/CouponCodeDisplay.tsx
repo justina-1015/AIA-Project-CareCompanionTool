@@ -110,6 +110,13 @@ export default function CouponCodeDisplay({
   const [format, setFormat] = useState<'qr' | 'barcode'>('qr');
   const [expanded, setExpanded] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'ok' | 'error'>('idle');
+  const copyTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const isRedeemed = coupon.status === 'REDEEMED';
 
@@ -122,14 +129,22 @@ export default function CouponCodeDisplay({
       try {
         await navigator.clipboard.writeText(coupon.couponCode);
         setCopyState('ok');
-        window.setTimeout(() => setCopyState('idle'), 2000);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          copyTimerRef.current = null;
+          setCopyState('idle');
+        }, 2000);
         return;
       } catch {
         // Fallback below
       }
     }
     setCopyState('error');
-    window.setTimeout(() => setCopyState('idle'), 3000);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopyState('idle');
+    }, 3000);
   };
 
   const renderScannableGraphic = (large: boolean) => (

@@ -161,14 +161,48 @@ export function getGeminiClient(apiVersion?: 'v1beta'): GoogleGenAI {
   return getGeminiClientForCredential(primary, apiVersion);
 }
 
+export const MAX_TOTAL_GEMINI_CALLS = 3;
+export const DEFAULT_TEXT_TIMEOUT_MS = 22_000;
+
+export function isRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return msg.includes('"code":429') || msg.includes('RESOURCE_EXHAUSTED');
+}
+
+export function isBillingOrPaymentError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    msg.includes('"code":402') ||
+    msg.includes('PAYMENT_REQUIRED') ||
+    /billing|quota.*hard|credits/i.test(msg)
+  );
+}
+
+export function isInvalidArgumentError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return msg.includes('"code":400') || msg.includes('INVALID_ARGUMENT');
+}
+
+export function extractRetryAfterSeconds(err: unknown): number | undefined {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const retryMatch = msg.match(/retry[-_ ]?after["']?\s*[:=]\s*["']?(\d+)/i);
+  if (retryMatch) {
+    const val = Number(retryMatch[1]);
+    if (Number.isFinite(val) && val > 0) return Math.min(val, 120);
+  }
+  const delayMatch = msg.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
+  if (delayMatch) {
+    const val = Math.ceil(Number(delayMatch[1]));
+    if (Number.isFinite(val) && val > 0) return Math.min(val, 120);
+  }
+  return undefined;
+}
+
 function isRetryableStatus(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return (
     msg.includes('"code":503') ||
-    msg.includes('503') ||
     msg.includes('UNAVAILABLE') ||
-    msg.includes('"code":429') ||
-    msg.includes('RESOURCE_EXHAUSTED') ||
     msg.includes('"code":500') ||
     msg.includes('INTERNAL') ||
     msg.includes('fetch failed')
@@ -181,8 +215,7 @@ function isModelNotFoundOrUnsupported(err: unknown): boolean {
     msg.includes('"code":404') ||
     msg.includes('NOT_FOUND') ||
     msg.includes('not found') ||
-    msg.includes('not supported') ||
-    msg.includes('INVALID_ARGUMENT')
+    msg.includes('not supported')
   );
 }
 
@@ -237,18 +270,19 @@ export function buildTextTargetsForCredential(
 }
 
 /**
- * 具備指數退避重試、金鑰自動備援與官方模型降級的文字／多模態生成函式：
+ * 具備整體時間預算（deadlineAt）與總呼叫上限（≤ 3 次）的文字／多模態生成函式：
  * - 預設優先呼叫標準 Gemini API 穩定快速模型 gemini-3.5-flash-lite，備援 gemini-4-hydrogen / gemini-2.5-flash
- * - 若某一憑證或端點模式全數 401/403/404，自動繼續嘗試下一個憑證候選（例如 Vertex AI Express 備援）
+ * - 遇 429／402 立即快速失敗，不再展開所有端點與模型造成呼叫風暴
+ * - 移除 INVALID_ARGUMENT 重試，避免無效音訊／圖片重複浪費配額
  */
-export const DEFAULT_TEXT_TIMEOUT_MS = 25_000;
-
 export async function generateContentWithRetry(
   params: Omit<GenerateContentParameters, 'model'> & {
     primaryModel?: string;
     fallbackModels?: string[];
     apiVersion?: 'v1beta';
     timeoutMs?: number;
+    maxTotalCalls?: number;
+    deadlineAt?: number;
     abortSignal?: AbortSignal;
   }
 ): Promise<GenerateContentResponse> {
@@ -262,14 +296,18 @@ export async function generateContentWithRetry(
     fallbackModels = ['gemini-4-hydrogen'],
     apiVersion,
     timeoutMs = DEFAULT_TEXT_TIMEOUT_MS,
+    maxTotalCalls = MAX_TOTAL_GEMINI_CALLS,
+    deadlineAt = Date.now() + timeoutMs,
     abortSignal,
     config,
     ...rest
   } = params;
 
   let lastError: unknown;
+  let totalCalls = 0;
 
   for (const cred of credentials) {
+    if (totalCalls >= maxTotalCalls) break;
     const targets = buildTextTargetsForCredential(
       cred,
       primaryModel,
@@ -279,9 +317,11 @@ export async function generateContentWithRetry(
     let shouldTryNextCredential = false;
 
     for (const target of targets) {
-      if (abortSignal?.aborted) {
-        throw new GeminiTimeoutError(timeoutMs);
+      if (totalCalls >= maxTotalCalls) break;
+      if (abortSignal?.aborted || Date.now() >= deadlineAt) {
+        throw lastError ?? new GeminiTimeoutError(timeoutMs);
       }
+
       const ai = getGeminiClientForCredential(cred, target.ver);
       const baseConfig = target.lowThinking
         ? {
@@ -293,68 +333,76 @@ export async function generateContentWithRetry(
           }
         : config;
 
-      for (let attempt = 0; attempt < 2; attempt++) {
-        if (abortSignal?.aborted) {
-          throw new GeminiTimeoutError(timeoutMs);
-        }
-        const attemptController = new AbortController();
-        const onCallerAbort = () => attemptController.abort();
-        if (abortSignal) {
-          abortSignal.addEventListener('abort', onCallerAbort, { once: true });
-        }
-        const mergedConfig = {
-          ...baseConfig,
-          abortSignal: attemptController.signal,
-        };
-        try {
-          return await withTimeout(
-            ai.models.generateContent({
-              ...rest,
-              model: target.model,
-              config: mergedConfig,
-            }),
-            timeoutMs,
-            () => attemptController.abort()
-          );
-        } catch (err) {
-          lastError = err;
-          if (err instanceof GeminiTimeoutError || abortSignal?.aborted) {
-            throw err instanceof GeminiTimeoutError
-              ? err
-              : new GeminiTimeoutError(timeoutMs);
-          }
-          console.error(
-            `[Gemini generateContent] cred=${cred.source}(${cred.vertexai ? 'vertex' : 'std'}) model=${target.model} ver=${target.ver ?? 'default'} attempt=${attempt + 1} failed:`,
-            err instanceof Error
-              ? err.message.slice(0, 220)
-              : String(err).slice(0, 220)
-          );
-          if (isApiKeyError(err)) {
-            markCredentialAuthFailed(cred);
-            shouldTryNextCredential = true;
-            break;
-          }
-          if (isModelNotFoundOrUnsupported(err)) {
-            shouldTryNextCredential = true;
-            break;
-          }
-          if (isRetryableStatus(err)) {
-            if (attempt === 0) {
-              await sleep(700);
-              continue;
-            }
-            shouldTryNextCredential = true;
-            break;
-          }
-          throw err;
-        } finally {
-          if (abortSignal) {
-            abortSignal.removeEventListener('abort', onCallerAbort);
-          }
-        }
+      const remainingBeforeCall = deadlineAt - Date.now();
+      if (remainingBeforeCall <= 500) {
+        throw lastError ?? new GeminiTimeoutError(timeoutMs);
       }
 
-      if (shouldTryNextCredential && isApiKeyError(lastError)) break;
+      const attemptController = new AbortController();
+      const onCallerAbort = () => attemptController.abort();
+      if (abortSignal) {
+        abortSignal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+      totalCalls += 1;
+
+      try {
+        return await withTimeout(
+          ai.models.generateContent({
+            ...rest,
+            model: target.model,
+            config: {
+              ...baseConfig,
+              abortSignal: attemptController.signal,
+            },
+          }),
+          Math.min(timeoutMs, remainingBeforeCall),
+          () => attemptController.abort()
+        );
+      } catch (err) {
+        lastError = err;
+        if (err instanceof GeminiTimeoutError || abortSignal?.aborted) {
+          throw err instanceof GeminiTimeoutError
+            ? err
+            : new GeminiTimeoutError(timeoutMs);
+        }
+        console.error(
+          `[Gemini generateContent] cred=${cred.source}(${cred.vertexai ? 'vertex' : 'std'}) model=${target.model} ver=${target.ver ?? 'default'} call=${totalCalls}/${maxTotalCalls} failed:`,
+          err instanceof Error
+            ? err.message.slice(0, 220)
+            : String(err).slice(0, 220)
+        );
+        // 429 / 402 / 400(INVALID_ARGUMENT)：立即快速失敗，不扇出所有模型
+        if (
+          isRateLimitError(err) ||
+          isBillingOrPaymentError(err) ||
+          isInvalidArgumentError(err)
+        ) {
+          throw err;
+        }
+        if (isApiKeyError(err)) {
+          markCredentialAuthFailed(cred);
+          shouldTryNextCredential = true;
+          break;
+        }
+        if (isModelNotFoundOrUnsupported(err)) {
+          shouldTryNextCredential = true;
+          continue;
+        }
+        if (isRetryableStatus(err)) {
+          const left = deadlineAt - Date.now();
+          if (totalCalls < maxTotalCalls && left > 1500) {
+            await sleep(500);
+            shouldTryNextCredential = true;
+            continue;
+          }
+          throw err;
+        }
+        throw err;
+      } finally {
+        if (abortSignal) {
+          abortSignal.removeEventListener('abort', onCallerAbort);
+        }
+      }
     }
 
     if (!shouldTryNextCredential) {
@@ -469,6 +517,8 @@ export async function transcribeAudioWithRetry(options: {
   mimeType: string;
   prompt: string;
   timeoutMs?: number;
+  maxTotalCalls?: number;
+  deadlineAt?: number;
 }): Promise<GenerateContentResponse> {
   const credentials = resolveGeminiCredentials();
   if (credentials.length === 0) {
@@ -480,6 +530,8 @@ export async function transcribeAudioWithRetry(options: {
     mimeType,
     prompt,
     timeoutMs = STT_REQUEST_TIMEOUT_MS,
+    maxTotalCalls = MAX_TOTAL_GEMINI_CALLS,
+    deadlineAt = Date.now() + timeoutMs,
   } = options;
   const normalizedMime = normalizeAudioMimeType(mimeType);
 
@@ -497,14 +549,23 @@ export async function transcribeAudioWithRetry(options: {
 
   let lastError: unknown;
   let lastEmptyResponse: GenerateContentResponse | null = null;
+  let totalCalls = 0;
 
   for (const cred of credentials) {
+    if (totalCalls >= maxTotalCalls) break;
     const targets = buildSttTargetsForCredential(cred);
     let shouldTryNextCredential = false;
 
     for (const target of targets) {
+      if (totalCalls >= maxTotalCalls) break;
+      const remainingMs = deadlineAt - Date.now();
+      if (remainingMs <= 500) {
+        throw lastError ?? new GeminiTimeoutError(timeoutMs);
+      }
+
       const ai = getGeminiClientForCredential(cred, target.apiVersion);
       const controller = new AbortController();
+      totalCalls += 1;
 
       try {
         const response = await withTimeout(
@@ -516,7 +577,7 @@ export async function transcribeAudioWithRetry(options: {
               abortSignal: controller.signal,
             },
           }),
-          timeoutMs,
+          Math.min(timeoutMs, remainingMs),
           () => controller.abort()
         );
 
@@ -528,14 +589,21 @@ export async function transcribeAudioWithRetry(options: {
       } catch (err) {
         lastError = err;
         console.error(
-          `[Gemini transcribeAudio] cred=${cred.source}(${cred.vertexai ? 'vertex' : 'std'}) model=${target.model} failed:`,
+          `[Gemini transcribeAudio] cred=${cred.source}(${cred.vertexai ? 'vertex' : 'std'}) model=${target.model} call=${totalCalls}/${maxTotalCalls} failed:`,
           err instanceof Error
             ? err.message.slice(0, 220)
             : String(err).slice(0, 220)
         );
 
         if (err instanceof GeminiTimeoutError) {
-          // 單次請求已逾時，立即停止避免串聯重試拖長等待時間
+          throw err;
+        }
+        // 429 / 402 / INVALID_ARGUMENT：立即快速失敗
+        if (
+          isRateLimitError(err) ||
+          isBillingOrPaymentError(err) ||
+          isInvalidArgumentError(err)
+        ) {
           throw err;
         }
         if (isApiKeyError(err)) {
@@ -547,7 +615,6 @@ export async function transcribeAudioWithRetry(options: {
           shouldTryNextCredential = true;
           continue;
         }
-        // 其他非模型不存在錯誤直接拋出，不做長重試鏈
         throw err;
       }
     }
@@ -573,6 +640,8 @@ export async function transcribeAudioToTraditionalText(options: {
   mimeType: string;
   prompt: string;
   timeoutMs?: number;
+  maxTotalCalls?: number;
+  deadlineAt?: number;
 }): Promise<string> {
   const { toTraditionalChinese } = await import('./zh-tw');
   const response = await transcribeAudioWithRetry(options);
@@ -593,6 +662,67 @@ export function normalizeAudioMimeType(rawMime?: string): string {
   if (base === 'audio/x-wav' || base === 'audio/wave') return 'audio/wav';
   if (base.startsWith('audio/')) return base;
   return 'audio/webm';
+}
+
+export interface ClassifiedGeminiError {
+  status: 400 | 429 | 502 | 503 | 504;
+  retryAfterSeconds?: number;
+  isApiKeyMissing?: boolean;
+  isTimeout?: boolean;
+  message: string;
+}
+
+/**
+ * 統一將 Gemini API 錯誤對應至正確 HTTP 狀態碼，避免 429／503／400 全部錯轉成 500／502
+ */
+export function classifyGeminiErrorStatus(
+  err: unknown,
+  fallbackMessage: string
+): ClassifiedGeminiError {
+  if (err instanceof GeminiTimeoutError) {
+    const secs = Math.round(err.timeoutMs / 1000);
+    return {
+      status: 504,
+      isTimeout: true,
+      message: `AI 服務處理逾時（超過 ${secs} 秒），請稍後再試或改以文字輸入。`,
+    };
+  }
+  if (isApiKeyError(err)) {
+    return {
+      status: 503,
+      isApiKeyMissing: true,
+      message: NO_API_KEY_MESSAGE,
+    };
+  }
+  if (isRateLimitError(err) || isBillingOrPaymentError(err)) {
+    return {
+      status: 429,
+      retryAfterSeconds: extractRetryAfterSeconds(err) ?? 15,
+      message: 'AI 服務目前配額繁忙，請稍候幾秒再試一次。',
+    };
+  }
+  if (isInvalidArgumentError(err)) {
+    return {
+      status: 400,
+      message: '送出的語音或圖片格式無法辨識，請重新拍攝／錄音或改以文字輸入。',
+    };
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('"code":503') ||
+    msg.includes('NOT_FOUND') ||
+    msg.includes('"code":404')
+  ) {
+    return {
+      status: 503,
+      message: 'AI 模型目前正值高峰忙碌中，請稍候幾秒後再試一次。',
+    };
+  }
+  return {
+    status: 502,
+    message: formatGeminiError(err, fallbackMessage),
+  };
 }
 
 export function formatGeminiError(err: unknown, fallbackMessage: string): string {
