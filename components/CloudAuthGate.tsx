@@ -3,6 +3,11 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Loader2, LogIn, Moon, ShieldCheck, Sun, UserPlus } from 'lucide-react';
 import { AccessibleAlert, AccessibleButton } from './ui/AccessiblePrimitives';
+import {
+  fetchWithTimeout,
+  isAbortOrTimeoutError,
+  parseJsonSafe,
+} from '@/lib/fetch-utils';
 import type { CloudFamilyBundle } from '@/lib/health-db';
 import type { FamilyMemberRole } from '@/lib/health-auth';
 
@@ -22,6 +27,7 @@ export default function CloudAuthGate({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [familyName, setFamilyName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
@@ -38,16 +44,22 @@ export default function CloudAuthGate({
     resetMessages();
     setSubmitting(true);
     try {
-      const res = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ email, password }),
-      });
-      const data = (await res.json()) as Partial<CloudFamilyBundle> & {
-        authenticated?: boolean;
-        error?: string;
-      };
+      const res = await fetchWithTimeout(
+        '/api/v1/auth/login',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ email, password }),
+        },
+        20_000
+      );
+      const data = await parseJsonSafe<
+        Partial<CloudFamilyBundle> & {
+          authenticated?: boolean;
+          error?: string;
+        }
+      >(res);
       if (!res.ok || !data.authenticated || !data.user) {
         setError(data.error || '帳號或密碼錯誤，請再試一次。');
         return;
@@ -62,8 +74,12 @@ export default function CloudAuthGate({
         updatedAt: data.updatedAt ?? new Date().toISOString(),
         updatedByName: data.updatedByName ?? data.user.displayName,
       });
-    } catch {
-      setError('連線異常，請稍後再試。');
+    } catch (err) {
+      setError(
+        isAbortOrTimeoutError(err)
+          ? '登入等待較久已逾時，請確認網路連線後再試一次。'
+          : '連線異常，請稍後再試。'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -86,16 +102,22 @@ export default function CloudAuthGate({
         payload.familyName = familyName.trim() || undefined;
       }
 
-      const res = await fetch('/api/v1/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json()) as Partial<CloudFamilyBundle> & {
-        authenticated?: boolean;
-        error?: string;
-      };
+      const res = await fetchWithTimeout(
+        '/api/v1/auth/register',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(payload),
+        },
+        20_000
+      );
+      const data = await parseJsonSafe<
+        Partial<CloudFamilyBundle> & {
+          authenticated?: boolean;
+          error?: string;
+        }
+      >(res);
       if (!res.ok || !data.authenticated || !data.user) {
         setError(data.error || '註冊失敗，請確認欄位內容。');
         return;
@@ -110,8 +132,12 @@ export default function CloudAuthGate({
         updatedAt: data.updatedAt ?? new Date().toISOString(),
         updatedByName: data.updatedByName ?? data.user.displayName,
       });
-    } catch {
-      setError('連線異常，請稍後再試。');
+    } catch (err) {
+      setError(
+        isAbortOrTimeoutError(err)
+          ? '註冊等待較久已逾時，請確認網路連線後再試一次。'
+          : '連線異常，請稍後再試。'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -298,10 +324,14 @@ export default function CloudAuthGate({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#2B2D42]">
+              <label
+                htmlFor="reg-display-name"
+                className="block text-xs font-bold text-[#2B2D42]"
+              >
                 顯示姓名
               </label>
               <input
+                id="reg-display-name"
                 type="text"
                 required
                 maxLength={32}
@@ -313,10 +343,14 @@ export default function CloudAuthGate({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#2B2D42]">
+              <label
+                htmlFor="reg-email"
+                className="block text-xs font-bold text-[#2B2D42]"
+              >
                 Email 帳號
               </label>
               <input
+                id="reg-email"
                 type="email"
                 required
                 autoComplete="email"
@@ -328,27 +362,49 @@ export default function CloudAuthGate({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#2B2D42]">
+              <label
+                htmlFor="reg-password"
+                className="block text-xs font-bold text-[#2B2D42]"
+              >
                 密碼（至少 8 碼）
               </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="請設定至少 8 個字元的密碼"
-                className="w-full rounded-xl border border-[#DFD6CC] bg-[#FFFFFF] px-3.5 min-h-[46px] text-sm text-[#2B2D42]"
-              />
+              <div className="relative flex items-center">
+                <input
+                  id="reg-password"
+                  type={showRegPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="請設定至少 8 個字元的密碼"
+                  className="w-full rounded-xl border border-[#DFD6CC] bg-[#FFFFFF] pl-3.5 pr-11 min-h-[46px] text-sm text-[#2B2D42]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowRegPassword((v) => !v)}
+                  aria-label={showRegPassword ? '隱藏密碼' : '顯示密碼'}
+                  className="absolute right-1 h-11 w-11 flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#2B2D42] transition-all active:scale-[0.96]"
+                >
+                  {showRegPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
             </div>
 
             {registerMode === 'create' ? (
               <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#2B2D42]">
+                <label
+                  htmlFor="reg-family-name"
+                  className="block text-xs font-bold text-[#2B2D42]"
+                >
                   家庭名稱（選填）
                 </label>
                 <input
+                  id="reg-family-name"
                   type="text"
                   maxLength={40}
                   value={familyName}
@@ -360,10 +416,14 @@ export default function CloudAuthGate({
             ) : (
               <>
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-[#2B2D42]">
-                    家庭邀請碼
+                  <label
+                    htmlFor="reg-invite-code"
+                    className="block text-xs font-bold text-[#2B2D42]"
+                  >
+                    帳號群組碼（FAM-...）
                   </label>
                   <input
+                    id="reg-invite-code"
                     type="text"
                     required
                     value={inviteCode}
@@ -373,10 +433,14 @@ export default function CloudAuthGate({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-[#2B2D42]">
+                  <label
+                    htmlFor="reg-role"
+                    className="block text-xs font-bold text-[#2B2D42]"
+                  >
                     家庭角色
                   </label>
                   <select
+                    id="reg-role"
                     value={memberRole}
                     onChange={(e) =>
                       setMemberRole(e.target.value as FamilyMemberRole)
@@ -411,7 +475,7 @@ export default function CloudAuthGate({
           </form>
         )}
 
-        <p className="text-[11px] text-[#6B7280] flex items-center justify-center gap-1.5 text-center pt-1">
+        <p className="text-xs text-[#6B7280] flex items-center justify-center gap-1.5 text-center pt-1">
           <ShieldCheck className="h-3.5 w-3.5 text-[#2A9D8F] shrink-0" />
           <span>家庭健康資料與合作藥局資料完全隔離保存</span>
         </p>

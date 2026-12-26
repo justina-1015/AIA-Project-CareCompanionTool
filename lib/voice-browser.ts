@@ -14,6 +14,28 @@ export const MIN_RECORDED_AUDIO_BYTES = 500;
 export const IN_APP_BROWSER_ERROR_MESSAGE =
   '偵測到 LINE 內建瀏覽器或未開啟麥克風權限，請點選右上角『以預設瀏覽器（Chrome）開啟』即可使用語音輸入';
 
+export const MIC_PERMISSION_DENIED_MESSAGE =
+  '未取得麥克風權限。請點網址列左側的設定圖示 → 允許「麥克風」，或改用下方文字輸入。';
+
+export const VOICE_TIMEOUT_MESSAGE =
+  '語音轉文字等待較久已逾時，請確認網路後點「重新轉寫」，或改用下方文字輸入。';
+
+export function getInAppBrowserName(userAgent: string): string | null {
+  if (!userAgent) return null;
+  if (/Line\//i.test(userAgent)) return 'LINE';
+  if (/FBAV\/|FBAN\//i.test(userAgent)) return 'Facebook';
+  if (/Instagram/i.test(userAgent)) return 'Instagram';
+  return null;
+}
+
+export function getInAppBrowserErrorMessage(userAgent: string): string {
+  const appName = getInAppBrowserName(userAgent);
+  if (appName) {
+    return `偵測到 ${appName} 內建瀏覽器，無法穩定啟用麥克風。請點右上角選單選擇「以預設瀏覽器（Chrome／Safari）開啟」，或直接改用下方文字輸入。`;
+  }
+  return '目前瀏覽器不支援語音錄音功能，建議改用 Chrome 或 Safari 開啟，或直接改用下方文字輸入。';
+}
+
 export const SHORT_AUDIO_ERROR_MESSAGE =
   '錄音時間過短，請說話至少 1 秒再停止';
 
@@ -35,6 +57,17 @@ export function getVoiceRecorderSupportIssue(env: {
   }
   if (!env.hasMediaDevices || !env.hasMediaRecorder) {
     return IN_APP_BROWSER_ERROR_MESSAGE;
+  }
+  return null;
+}
+
+export function getDetailedVoiceSupportIssue(env: {
+  userAgent: string;
+  hasMediaDevices: boolean;
+  hasMediaRecorder: boolean;
+}): string | null {
+  if (isInAppBrowserUserAgent(env.userAgent) || !env.hasMediaDevices || !env.hasMediaRecorder) {
+    return getInAppBrowserErrorMessage(env.userAgent);
   }
   return null;
 }

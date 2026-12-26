@@ -109,21 +109,32 @@ export default function CouponCodeDisplay({
 }: CouponCodeDisplayProps) {
   const [format, setFormat] = useState<'qr' | 'barcode'>('qr');
   const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'error'>('idle');
 
   const isRedeemed = coupon.status === 'REDEEMED';
 
-  const handleCopy = () => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(coupon.couponCode).catch(() => {});
+  const handleCopy = async () => {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(coupon.couponCode);
+        setCopyState('ok');
+        window.setTimeout(() => setCopyState('idle'), 2000);
+        return;
+      } catch {
+        // Fallback below
+      }
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    setCopyState('error');
+    window.setTimeout(() => setCopyState('idle'), 3000);
   };
 
   const renderScannableGraphic = (large: boolean) => (
     <div
-      className={`rounded-2xl bg-white border border-[#E6DFD3] flex flex-col items-center justify-center text-center ${
+      className={`qr-light-surface rounded-2xl bg-white border border-[#E6DFD3] flex flex-col items-center justify-center text-center ${
         large ? 'p-6 sm:p-8 gap-4' : 'p-4 sm:p-5 gap-3'
       } ${isRedeemed ? 'opacity-55' : ''}`}
     >
@@ -224,7 +235,7 @@ export default function CouponCodeDisplay({
             }`}
           >
             <Barcode className="h-4 w-4 text-[#B5653B]" />
-            <span>條碼 Barcode</span>
+            <span>條碼</span>
           </button>
         </div>
 
@@ -235,25 +246,30 @@ export default function CouponCodeDisplay({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <AccessibleButton
             type="button"
-            variant="blue"
+            variant={isRedeemed ? 'secondary' : 'blue'}
             fullWidth
             elderMode={elderMode}
             onClick={() => setExpanded(true)}
           >
             <Maximize2 className="h-4 w-4" />
-            <span>放大出示掃描</span>
+            <span>{isRedeemed ? '已核銷・檢視序號' : '放大出示掃描'}</span>
           </AccessibleButton>
           <AccessibleButton
             type="button"
             variant="secondary"
             fullWidth
             elderMode={elderMode}
-            onClick={handleCopy}
+            onClick={() => void handleCopy()}
           >
-            {copied ? (
+            {copyState === 'ok' ? (
               <>
                 <Check className="h-4 w-4 text-[#4A6B82]" />
                 <span>已複製</span>
+              </>
+            ) : copyState === 'error' ? (
+              <>
+                <Copy className="h-4 w-4 text-[#C53030]" />
+                <span>請長按序號複製</span>
               </>
             ) : (
               <>
@@ -296,7 +312,7 @@ export default function CouponCodeDisplay({
               }`}
             >
               <Barcode className="h-4 w-4 text-[#B5653B]" />
-              <span>條碼 Barcode</span>
+              <span>條碼</span>
             </button>
           </div>
 

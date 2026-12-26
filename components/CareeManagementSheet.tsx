@@ -40,7 +40,7 @@ export default function CareeManagementSheet({
   onClose,
   onUnlinkCaree,
 }: CareeManagementSheetProps) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'error'>('idle');
   const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   if (!caree) return null;
@@ -59,13 +59,22 @@ export default function CareeManagementSheet({
   );
 
   const handleCopyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(caree.careeLinkCode);
-    } catch {
-      // Clipboard fallback ignored in restricted iframe
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(caree.careeLinkCode);
+        setCopyState('ok');
+        window.setTimeout(() => setCopyState('idle'), 2200);
+        return;
+      } catch {
+        // Fallback below
+      }
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2200);
+    setCopyState('error');
+    window.setTimeout(() => setCopyState('idle'), 3000);
   };
 
   const handleClose = () => {
@@ -87,38 +96,43 @@ export default function CareeManagementSheet({
       onClose={handleClose}
     >
       <div className="space-y-4">
-        {/* 1. 家庭照護邀請碼（長者／兒童防重複建檔串連機制） */}
+        {/* 1. 單人共用碼（長者／兒童防重複建檔串連機制） */}
         <div className="rounded-2xl border border-[#C9D8E3] bg-[#EDF3F7]/75 p-4 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-0.5">
               <p className="text-sm font-extrabold text-[#2B4354] flex items-center gap-1.5">
                 <KeyRound className="h-4 w-4 text-[#4A6B82]" />
-                <span>家人共用檔案碼</span>
+                <span>單人共用碼（HJZ-...）</span>
               </p>
               <p className="text-xs text-[#4A5763] leading-relaxed">
-                若家人已建好帳號，可輸入此代碼串連共用同一份檔案。若對方尚未加入家庭帳號，請改到頂部雲端圖示複製「家庭群組邀請碼」。
+                若家人已建好帳號，可輸入此代碼共用同一份檔案。若對方要註冊新帳號加入家庭，請改用「帳號群組碼（FAM-...）」。
               </p>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#C9D8E3] bg-[#FFFEFC] px-3.5 py-2.5">
-            <span className="font-mono text-base font-extrabold tracking-wider text-[#24313C] tabular-nums">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-[#C9D8E3] bg-[#FFFEFC] px-3.5 py-2.5">
+            <span className="font-mono text-base font-extrabold tracking-wider text-[#24313C] tabular-nums break-all">
               {caree.careeLinkCode}
             </span>
             <button
               type="button"
               onClick={() => void handleCopyCode()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#4A6B82] hover:bg-[#3A566A] text-white px-3.5 min-h-[44px] text-xs font-bold shrink-0 transition-all active:scale-[0.98]"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#4A6B82] hover:bg-[#3A566A] text-white px-3.5 min-h-[44px] text-xs font-bold shrink-0 transition-all active:scale-[0.98]"
             >
-              {copied ? (
+              {copyState === 'ok' ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
                   <span>已複製</span>
                 </>
+              ) : copyState === 'error' ? (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>請長按代碼複製</span>
+                </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" />
-                  <span>複製邀請碼</span>
+                  <span>複製單人共用碼</span>
                 </>
               )}
             </button>
@@ -131,7 +145,7 @@ export default function CareeManagementSheet({
                 <strong className="font-extrabold">兒童檔案共用保護：</strong>
                 由法定代理人（
                 {caree.legalGuardianConsent?.guardianName ?? '原建檔家長'}
-                ）管理此邀請碼與核准其他家人（如另一半、祖父母）的串連申請，確保跨代照護共用同一份看診與過敏檔案。
+                ）管理此單人共用碼與核准其他家人（如另一半、祖父母）的串連申請，確保跨代照護共用同一份看診與過敏檔案。
               </span>
             </div>
           ) : (
@@ -139,7 +153,7 @@ export default function CareeManagementSheet({
               <ShieldCheck className="h-4 w-4 text-[#4A6B82] shrink-0 mt-0.5" />
               <span>
                 <strong className="font-extrabold">長者跨家人歸戶保護：</strong>
-                邀請碼不含身分證字號等敏感個資；若其他家人於「新增成員」輸入相同姓名與出生年，系統也會自動辨識並引導以邀請碼或核准方式串連回同一位長者。
+                共用碼不含身分證字號等敏感個資；若其他家人於「新增成員」輸入相同姓名與出生年，系統也會自動辨識並引導以共用碼或核准方式串連回同一位長者。
               </span>
             </div>
           )}
@@ -214,8 +228,8 @@ export default function CareeManagementSheet({
                         .map((m) => m.displayName)
                         .join('、')}${
                         otherMembers.length > 3 ? ' 等' : ''
-                      }）的歷史紀錄不受影響。\n• 日後若需重新納入照護，只要輸入邀請碼（${caree.careeLinkCode}）或於新增成員輸入相同姓名與出生年，即可串連恢復同一份檔案。`
-                    : `• 您是目前唯一追蹤此檔案的成員；取消後您的畫面將不再顯示任何歷史資料，但系統會安全封存檔案以免誤刪，日後以相同姓名＋出生年或邀請碼（${caree.careeLinkCode}）重新串連即可恢復。`}
+                      }）的歷史紀錄不受影響。\n• 日後若需重新納入照護，只要輸入單人共用碼（${caree.careeLinkCode}）或輸入相同姓名與出生年，即可恢復同一份檔案。`
+                    : `• 您是目前唯一追蹤此檔案的成員；取消後畫面會暫時隱藏紀錄，但系統會保留備份避免誤刪，日後輸入相同姓名＋出生年或單人共用碼（${caree.careeLinkCode}）即可恢復。`}
                 </p>
               </div>
             </div>

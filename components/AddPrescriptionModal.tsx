@@ -8,6 +8,11 @@ import {
   AccessibleButton,
 } from './ui/AccessiblePrimitives';
 import {
+  fetchWithTimeout,
+  isAbortOrTimeoutError,
+  parseJsonSafe,
+} from '@/lib/fetch-utils';
+import {
   calculateNhiRefillPeriods,
   createEntityId,
   getTodayDateStr,
@@ -47,6 +52,7 @@ const TOUCH_SAFE =
 
 const MAX_IMAGE_DIMENSION = 1400;
 const JPEG_QUALITY = 0.82;
+const MAX_FALLBACK_RAW_BYTES = 8 * 1024 * 1024;
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -109,7 +115,11 @@ async function compressImageForOcr(
       previewUrl,
     };
   } catch {
-    // 若特定格式無法於 Canvas 解碼（例如部分 HEIC），降級直接讀取原檔
+    // 若特定格式無法於 Canvas 解碼（例如部分 HEIC），降級直接讀取原檔前先攔截過大檔案
+    if (file.size > MAX_FALLBACK_RAW_BYTES) {
+      URL.revokeObjectURL(previewUrl);
+      throw new Error('此照片格式無法壓縮且檔案超過 8 MB，請改拍 JPG 或 PNG 照片後再試。');
+    }
     const fallbackUrl = await readFileAsDataUrl(file);
     const base64 = fallbackUrl.includes(',')
       ? fallbackUrl.split(',')[1]
@@ -218,7 +228,7 @@ export default function AddPrescriptionModal({
       (f) => !f.type || f.type.toLowerCase().startsWith('image/')
     );
     if (imageFiles.length === 0) {
-      setOcrError('請選擇有效的圖片檔案（JPG / PNG / WebP）。');
+      setOcrError('請選擇手機照片檔案（JPG／PNG）。');
       return;
     }
 
@@ -286,17 +296,21 @@ export default function AddPrescriptionModal({
     setOcrLoading(true);
 
     try {
-      const res = await fetch('/api/v1/prescriptions/ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          images: selectedPhotos.map((p) => ({
-            imageBase64: p.imageBase64,
-            mimeType: p.mimeType,
-          })),
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
+      const res = await fetchWithTimeout(
+        '/api/v1/prescriptions/ocr',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            images: selectedPhotos.map((p) => ({
+              imageBase64: p.imageBase64,
+              mimeType: p.mimeType,
+            })),
+          }),
+        },
+        30_000
+      );
+      const data = await parseJsonSafe<{
         error?: string;
         extracted?: {
           title?: string;
@@ -305,7 +319,7 @@ export default function AddPrescriptionModal({
           daysSupplyPerRefill?: number;
           totalRefills?: number;
         };
-      };
+      }>(res);
       if (!res.ok || !data.extracted) {
         throw new Error(data.error || '單據辨識失敗');
       }
@@ -334,7 +348,11 @@ export default function AddPrescriptionModal({
       });
     } catch (err) {
       setOcrError(
-        err instanceof Error ? err.message : '單據辨識失敗，請改以手動填寫。'
+        isAbortOrTimeoutError(err)
+          ? '單據辨識等待較久已逾時，請確認網路後重試，或直接於下方手動填寫。'
+          : err instanceof Error
+            ? err.message
+            : '單據辨識失敗，請改以手動填寫。'
       );
     } finally {
       setOcrLoading(false);
@@ -371,7 +389,7 @@ export default function AddPrescriptionModal({
       title={`新增 ${activeCaree.nickname} 的慢箋／領藥排程`}
       onClose={onClose}
     >
-      <div className="space-y-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <div className="space-y-4 pb-4">
         {/* Multi-Photo Upload & Preview Block */}
         <div
           data-testid="rx-photo-upload-section"
@@ -450,15 +468,17 @@ export default function AddPrescriptionModal({
                   <div
                     key={photo.id}
                     data-testid="rx-photo-thumb"
-                    className="relative aspect-square rounded-xl border border-[#E2D9CF] bg-white overflow-hidden shadow-xs"
+                    className="relative aspect-square rounded-xl border border-[#E2D9CF] bg-white shadow-xs"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={photo.previewUrl}
-                      alt={`已選單據照片 ${index + 1}`}
-                      className="h-full w-full object-cover"
-                    />
-                    <span className="absolute bottom-1 left-1 rounded-md bg-[#2B2D42]/75 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                    <div className="h-full w-full rounded-xl overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={photo.previewUrl}
+                        alt={`已選單據照片 ${index + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <span className="absolute bottom-1 left-1 rounded-md bg-[#2B2D42]/75 px-1.5 py-0.5 text-xs font-bold text-white tabular-nums">
                       #{index + 1}
                     </span>
                     <button
@@ -467,7 +487,7 @@ export default function AddPrescriptionModal({
                       disabled={isPhotoBusy}
                       aria-label={`移除第 ${index + 1} 張照片`}
                       onClick={() => handleRemovePhoto(photo.id)}
-                      className={`absolute -top-1.5 -right-1.5 min-h-[44px] min-w-[44px] flex items-start justify-end p-2 disabled:opacity-50 ${TOUCH_SAFE}`}
+                      className={`absolute -top-2 -right-2 min-h-[44px] min-w-[44px] flex items-start justify-end p-1 disabled:opacity-50 ${TOUCH_SAFE}`}
                     >
                       <span className="h-6 w-6 rounded-full bg-[#2B2D42]/85 hover:bg-[#C53030] text-white flex items-center justify-center shadow-sm transition-colors">
                         <X className="h-3.5 w-3.5" />
@@ -533,10 +553,14 @@ export default function AddPrescriptionModal({
         <form onSubmit={handleCreateRx} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="text-sm font-bold text-[#2B2D42]">
+              <label
+                htmlFor="add-rx-title"
+                className="text-sm font-bold text-[#2B2D42]"
+              >
                 處方或追蹤名稱
               </label>
               <input
+                id="add-rx-title"
                 type="text"
                 required
                 value={title}
@@ -546,10 +570,14 @@ export default function AddPrescriptionModal({
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-bold text-[#2B2D42]">
+              <label
+                htmlFor="add-rx-hospital"
+                className="text-sm font-bold text-[#2B2D42]"
+              >
                 開立醫療院所
               </label>
               <input
+                id="add-rx-hospital"
                 type="text"
                 value={hospital}
                 onChange={(e) => setHospital(e.target.value)}
@@ -561,8 +589,14 @@ export default function AddPrescriptionModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <label className="text-sm font-bold text-[#2B2D42]">開立日期</label>
+              <label
+                htmlFor="add-rx-issue-date"
+                className="text-sm font-bold text-[#2B2D42]"
+              >
+                開立日期
+              </label>
               <input
+                id="add-rx-issue-date"
                 type="date"
                 required
                 value={issueDate}
@@ -579,8 +613,14 @@ export default function AddPrescriptionModal({
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-bold text-[#2B2D42]">每次天數</label>
+              <label
+                htmlFor="add-rx-days"
+                className="text-sm font-bold text-[#2B2D42]"
+              >
+                每次天數
+              </label>
               <input
+                id="add-rx-days"
                 type="number"
                 min={7}
                 max={90}
@@ -594,8 +634,14 @@ export default function AddPrescriptionModal({
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-bold text-[#2B2D42]">調劑次數</label>
+              <label
+                htmlFor="add-rx-refills"
+                className="text-sm font-bold text-[#2B2D42]"
+              >
+                調劑次數
+              </label>
               <select
+                id="add-rx-refills"
                 value={totalRefills}
                 onChange={(e) => {
                   const val = Number(e.target.value) as 1 | 2 | 3;

@@ -74,7 +74,11 @@ export default function BottomTabBar({
               aria-selected={isActive}
               aria-current={isActive ? 'page' : undefined}
               aria-label={
-                badge > 0 ? `${item.label}（${badge} 則未讀提醒）` : item.label
+                badge > 0
+                  ? item.id === 'home'
+                    ? `${item.label}（所有家人共有 ${badge} 項待確認提醒）`
+                    : `${item.label}（目前照護對象有 ${badge} 則未讀動態）`
+                  : item.label
               }
               onClick={() => onSelectTab(item.id)}
               className={`relative min-w-0 min-h-[56px] md:min-h-[62px] py-1.5 px-1 sm:px-3 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#F4A261] ${
@@ -112,8 +116,8 @@ export default function BottomTabBar({
               <span
                 className={`w-full text-center leading-tight tracking-tight whitespace-nowrap ${
                   elderMode
-                    ? 'text-[12px] sm:text-[14px]'
-                    : 'text-[11px] sm:text-[13px] md:text-[14px]'
+                    ? 'text-[13px] sm:text-[14px]'
+                    : 'text-[12px] sm:text-[13px] md:text-[14px]'
                 }`}
               >
                 {item.label}

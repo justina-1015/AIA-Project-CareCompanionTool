@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import DailyRecordHelperPanel from './DailyRecordHelperPanel';
 import { AccessibleButton, AccessibleCard } from './ui/AccessiblePrimitives';
+import {
+  fetchWithTimeout,
+  isAbortOrTimeoutError,
+  parseJsonSafe,
+} from '@/lib/fetch-utils';
 import { formatDateTimeTw } from '@/lib/nhi-calculator';
 import {
   computeBetweenVisitWindow,
@@ -156,26 +161,30 @@ export default function DailyRecordsTimelineView({
 
     setSummaryLoading(true);
     try {
-      const res = await fetch('/api/v1/records/period-summary', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          careeName: activeCaree.nickname,
-          periodStart: periodWindow.periodStart,
-          periodEnd: periodWindow.periodEnd,
-          records: periodRecords.map((r) => ({
-            recordedDate: r.recordedDate,
-            authorName: r.authorName,
-            content: r.content,
-            inputType: r.inputType,
-          })),
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
+      const res = await fetchWithTimeout(
+        '/api/v1/records/period-summary',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            careeName: activeCaree.nickname,
+            periodStart: periodWindow.periodStart,
+            periodEnd: periodWindow.periodEnd,
+            records: periodRecords.map((r) => ({
+              recordedDate: r.recordedDate,
+              authorName: r.authorName,
+              content: r.content,
+              inputType: r.inputType,
+            })),
+          }),
+        },
+        25_000
+      );
+      const data = await parseJsonSafe<{
         summary?: PeriodSummaryResult;
         error?: string;
         message?: string;
-      };
+      }>(res);
       if (!res.ok || !data.summary) {
         setSummaryError(
           data.error ||
@@ -190,8 +199,12 @@ export default function DailyRecordsTimelineView({
         summary: data.summary as PeriodSummaryResult,
         recordCount: periodRecords.length,
       });
-    } catch {
-      setSummaryError('無法連線至 AI 整理服務，請稍後再試一次。');
+    } catch (err) {
+      setSummaryError(
+        isAbortOrTimeoutError(err)
+          ? '整理等待較久已逾時，請確認網路後再試一次。'
+          : '無法連線至 AI 整理服務，請稍後再試一次。'
+      );
     } finally {
       setSummaryLoading(false);
     }
@@ -282,7 +295,7 @@ export default function DailyRecordsTimelineView({
           <span>家人共同紀錄</span>
           <span
             data-testid="records-timeline-count"
-            className={`font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-md tabular-nums shrink-0 ${
+            className={`font-mono text-xs font-bold px-1.5 py-0.5 rounded-md tabular-nums shrink-0 ${
               subTab === 'timeline'
                 ? 'bg-[#EBF8F6] text-[#1F7A6F]'
                 : 'bg-[#E9DFD3] text-[#4B5563]'
@@ -339,27 +352,43 @@ export default function DailyRecordsTimelineView({
             </div>
 
             {!activeSummary && (
-              <AccessibleButton
-                type="button"
-                variant="orange"
-                fullWidth
-                elderMode={elderMode}
-                disabled={summaryLoading || periodRecords.length === 0}
-                data-testid="generate-period-summary-btn"
-                className={`min-h-[48px] font-extrabold whitespace-nowrap ${
-                  elderMode ? '!px-3 sm:!px-5 !text-[15px] sm:!text-lg' : ''
-                } ${TOUCH_SAFE}`}
-                onClick={() => void handleGeneratePeriodSummary()}
-              >
-                {summaryLoading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-                    <span>AI 整理中...</span>
-                  </>
-                ) : (
-                  <span>✨ 一鍵生成這段期間狀態</span>
-                )}
-              </AccessibleButton>
+              periodRecords.length === 0 ? (
+                <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFFFF] p-3.5 text-center space-y-2.5">
+                  <p className="text-xs sm:text-sm font-semibold text-[#6B7280] leading-relaxed">
+                    這段期間尚無日常紀錄，先到「語音記日常」新增 1 筆即可一鍵整理。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('helper')}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E07A38] hover:bg-[#C9682A] text-white px-4 min-h-[44px] text-sm font-bold transition-colors active:scale-[0.98]"
+                  >
+                    <Mic className="h-4 w-4 shrink-0" />
+                    <span>前往語音記日常</span>
+                  </button>
+                </div>
+              ) : (
+                <AccessibleButton
+                  type="button"
+                  variant="orange"
+                  fullWidth
+                  elderMode={elderMode}
+                  disabled={summaryLoading}
+                  data-testid="generate-period-summary-btn"
+                  className={`min-h-[48px] font-extrabold whitespace-nowrap ${
+                    elderMode ? '!px-3 sm:!px-5 !text-[15px] sm:!text-lg' : ''
+                  } ${TOUCH_SAFE}`}
+                  onClick={() => void handleGeneratePeriodSummary()}
+                >
+                  {summaryLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                      <span>AI 整理中...</span>
+                    </>
+                  ) : (
+                    <span>✨ 一鍵生成這段期間狀態</span>
+                  )}
+                </AccessibleButton>
+              )
             )}
 
             {summaryError && (

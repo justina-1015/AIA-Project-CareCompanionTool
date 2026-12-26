@@ -5,6 +5,8 @@ import {
   Check,
   Cloud,
   Copy,
+  Eye,
+  EyeOff,
   Loader2,
   LogOut,
   RefreshCw,
@@ -17,6 +19,11 @@ import {
   AccessibleBottomSheet,
   AccessibleButton,
 } from './ui/AccessiblePrimitives';
+import {
+  fetchWithTimeout,
+  isAbortOrTimeoutError,
+  parseJsonSafe,
+} from '@/lib/fetch-utils';
 import type {
   CloudFamilyBundle,
   CloudFamilyMember,
@@ -97,7 +104,9 @@ export default function CloudAccountSheet({
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
 
   const resetMessages = () => {
@@ -109,16 +118,22 @@ export default function CloudAccountSheet({
     resetMessages();
     setSubmitting(true);
     try {
-      const res = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ email, password }),
-      });
-      const data = (await res.json()) as Partial<CloudFamilyBundle> & {
-        authenticated?: boolean;
-        error?: string;
-      };
+      const res = await fetchWithTimeout(
+        '/api/v1/auth/login',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ email, password }),
+        },
+        20_000
+      );
+      const data = await parseJsonSafe<
+        Partial<CloudFamilyBundle> & {
+          authenticated?: boolean;
+          error?: string;
+        }
+      >(res);
       if (!res.ok || !data.authenticated || !data.user) {
         setError(data.error || '登入失敗，請確認帳號與密碼。');
         return;
@@ -134,8 +149,12 @@ export default function CloudAccountSheet({
         updatedByName: data.updatedByName ?? data.user.displayName,
       });
       onClose();
-    } catch {
-      setError('連線異常，請稍後再試。');
+    } catch (err) {
+      setError(
+        isAbortOrTimeoutError(err)
+          ? '登入等待較久已逾時，請確認網路連線後再試一次。'
+          : '連線異常，請稍後再試。'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -161,16 +180,22 @@ export default function CloudAccountSheet({
         }
       }
 
-      const res = await fetch('/api/v1/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json()) as Partial<CloudFamilyBundle> & {
-        authenticated?: boolean;
-        error?: string;
-      };
+      const res = await fetchWithTimeout(
+        '/api/v1/auth/register',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(payload),
+        },
+        20_000
+      );
+      const data = await parseJsonSafe<
+        Partial<CloudFamilyBundle> & {
+          authenticated?: boolean;
+          error?: string;
+        }
+      >(res);
       if (!res.ok || !data.authenticated || !data.user || !data.family || !data.state) {
         setError(data.error || '註冊失敗，請確認欄位內容。');
         return;
@@ -186,8 +211,12 @@ export default function CloudAccountSheet({
         updatedByName: data.updatedByName ?? data.user.displayName,
       });
       onClose();
-    } catch {
-      setError('連線異常，請稍後再試。');
+    } catch (err) {
+      setError(
+        isAbortOrTimeoutError(err)
+          ? '註冊等待較久已逾時，請確認網路連線後再試一次。'
+          : '連線異常，請稍後再試。'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -195,13 +224,22 @@ export default function CloudAccountSheet({
 
   const handleCopyInviteCode = async () => {
     if (!session?.family) return;
-    try {
-      await navigator.clipboard.writeText(session.family.inviteCode);
-      setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 2000);
-    } catch {
-      // Clipboard API may be blocked in restricted contexts
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(session.family.inviteCode);
+        setCopyState('ok');
+        window.setTimeout(() => setCopyState('idle'), 2000);
+        return;
+      } catch {
+        // Fallback below
+      }
     }
+    setCopyState('error');
+    window.setTimeout(() => setCopyState('idle'), 3000);
   };
 
   const handleRefresh = async () => {
@@ -280,26 +318,31 @@ export default function CloudAccountSheet({
                     家庭：{session.family.name}
                   </p>
                   <p className="text-xs text-[#6B7280] leading-relaxed">
-                    傳給尚未註冊的家人：註冊時選擇「加入現有家庭」並輸入這組<strong>家庭群組邀請碼</strong>，即可共享家人紀錄。
+                    傳給尚未註冊的家人：註冊時選擇「加入現有家庭」並輸入這組<strong>帳號群組碼（FAM-...）</strong>，即可共享家人紀錄。若對方已註冊且要共用單一成員檔案，請改用該成員的「單人共用碼（HJZ-...）」。
                   </p>
-                  <div className="flex items-center gap-2">
-                    <code className="flex-1 rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] px-3 py-2.5 text-center font-mono text-base font-extrabold tracking-widest text-[#2B2D42]">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <code className="flex-1 rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] px-3 py-2.5 text-center font-mono text-base font-extrabold tracking-widest text-[#2B2D42] break-all">
                       {session.family.inviteCode}
                     </code>
                     <button
                       type="button"
                       onClick={() => void handleCopyInviteCode()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A9D8F] bg-[#EBF8F6] px-3.5 min-h-[44px] text-xs font-bold text-[#1F7A6F] shrink-0"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#2A9D8F] bg-[#EBF8F6] px-3.5 min-h-[44px] text-xs font-bold text-[#1F7A6F] shrink-0"
                     >
-                      {copiedCode ? (
+                      {copyState === 'ok' ? (
                         <>
                           <Check className="h-4 w-4" />
                           <span>已複製</span>
                         </>
+                      ) : copyState === 'error' ? (
+                        <>
+                          <Copy className="h-4 w-4 text-[#C53030]" />
+                          <span>請長按複製</span>
+                        </>
                       ) : (
                         <>
                           <Copy className="h-4 w-4" />
-                          <span>複製</span>
+                          <span>複製群組碼</span>
                         </>
                       )}
                     </button>
@@ -407,10 +450,14 @@ export default function CloudAccountSheet({
             {authTab === 'login' ? (
               <form onSubmit={(e) => void handleLogin(e)} className="space-y-3">
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-[#2B2D42]">
+                  <label
+                    htmlFor="sheet-login-email"
+                    className="block text-xs font-bold text-[#2B2D42]"
+                  >
                     Email
                   </label>
                   <input
+                    id="sheet-login-email"
                     type="email"
                     required
                     autoComplete="email"
@@ -421,19 +468,37 @@ export default function CloudAccountSheet({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-[#2B2D42]">
+                  <label
+                    htmlFor="sheet-login-password"
+                    className="block text-xs font-bold text-[#2B2D42]"
+                  >
                     密碼
                   </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="請輸入密碼（至少 8 碼）"
-                    className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] px-3.5 min-h-[46px] text-sm text-[#2B2D42]"
-                  />
+                  <div className="relative flex items-center">
+                    <input
+                      id="sheet-login-password"
+                      type={showLoginPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="請輸入密碼（至少 8 碼）"
+                      className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] pl-3.5 pr-11 min-h-[46px] text-sm text-[#2B2D42]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword((v) => !v)}
+                      aria-label={showLoginPassword ? '隱藏密碼' : '顯示密碼'}
+                      className="absolute right-1 h-11 w-11 flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#2B2D42]"
+                    >
+                      {showLoginPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
                 <AccessibleButton
                   type="submit"
@@ -473,15 +538,19 @@ export default function CloudAccountSheet({
                         : 'border-[#EFE6DD] bg-[#FFFFFF] text-[#6B7280]'
                     }`}
                   >
-                    加入現有家庭（輸入邀請碼）
+                    加入現有家庭（群組碼）
                   </button>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-[#2B2D42]">
+                  <label
+                    htmlFor="sheet-reg-name"
+                    className="block text-xs font-bold text-[#2B2D42]"
+                  >
                     顯示姓名
                   </label>
                   <input
+                    id="sheet-reg-name"
                     type="text"
                     required
                     maxLength={32}
@@ -493,10 +562,14 @@ export default function CloudAccountSheet({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-[#2B2D42]">
+                  <label
+                    htmlFor="sheet-reg-email"
+                    className="block text-xs font-bold text-[#2B2D42]"
+                  >
                     Email
                   </label>
                   <input
+                    id="sheet-reg-email"
                     type="email"
                     required
                     autoComplete="email"
@@ -508,28 +581,50 @@ export default function CloudAccountSheet({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-[#2B2D42]">
+                  <label
+                    htmlFor="sheet-reg-password"
+                    className="block text-xs font-bold text-[#2B2D42]"
+                  >
                     密碼（至少 8 碼）
                   </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="請設定至少 8 個字元的密碼"
-                    className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] px-3.5 min-h-[46px] text-sm text-[#2B2D42]"
-                  />
+                  <div className="relative flex items-center">
+                    <input
+                      id="sheet-reg-password"
+                      type={showRegPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="請設定至少 8 個字元的密碼"
+                      className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] pl-3.5 pr-11 min-h-[46px] text-sm text-[#2B2D42]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPassword((v) => !v)}
+                      aria-label={showRegPassword ? '隱藏密碼' : '顯示密碼'}
+                      className="absolute right-1 h-11 w-11 flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#2B2D42]"
+                    >
+                      {showRegPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {registerMode === 'create' ? (
                   <>
                     <div className="space-y-1">
-                      <label className="block text-xs font-bold text-[#2B2D42]">
+                      <label
+                        htmlFor="sheet-reg-family"
+                        className="block text-xs font-bold text-[#2B2D42]"
+                      >
                         家庭名稱（選填）
                       </label>
                       <input
+                        id="sheet-reg-family"
                         type="text"
                         maxLength={40}
                         value={familyName}
@@ -553,10 +648,14 @@ export default function CloudAccountSheet({
                 ) : (
                   <>
                     <div className="space-y-1">
-                      <label className="block text-xs font-bold text-[#2B2D42]">
-                        家庭邀請碼
+                      <label
+                        htmlFor="sheet-reg-invite"
+                        className="block text-xs font-bold text-[#2B2D42]"
+                      >
+                        帳號群組碼（FAM-...）
                       </label>
                       <input
+                        id="sheet-reg-invite"
                         type="text"
                         required
                         value={inviteCode}
@@ -566,10 +665,14 @@ export default function CloudAccountSheet({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-xs font-bold text-[#2B2D42]">
+                      <label
+                        htmlFor="sheet-reg-role"
+                        className="block text-xs font-bold text-[#2B2D42]"
+                      >
                         家庭角色
                       </label>
                       <select
+                        id="sheet-reg-role"
                         value={memberRole}
                         onChange={(e) =>
                           setMemberRole(e.target.value as FamilyMemberRole)

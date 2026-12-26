@@ -26,6 +26,11 @@ import {
   AccessibleButton,
   AccessibleCard,
 } from './ui/AccessiblePrimitives';
+import {
+  fetchWithTimeout,
+  isAbortOrTimeoutError,
+  parseJsonSafe,
+} from '@/lib/fetch-utils';
 import { formatDateTimeTw } from '@/lib/nhi-calculator';
 import type { TestPersona } from '@/lib/test-personas';
 import {
@@ -60,8 +65,8 @@ const PARTNER_NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'redeem', label: '掃碼核銷', icon: ScanLine },
-  { id: 'knowledge', label: '知識庫上架', icon: Upload },
-  { id: 'qa', label: '知識庫問答', icon: MessageSquare },
+  { id: 'knowledge', label: '門市資訊上架', icon: Upload },
+  { id: 'qa', label: '門市問答', icon: MessageSquare },
 ];
 
 const CATEGORY_OPTIONS: Array<{
@@ -167,6 +172,10 @@ export default function PharmacyPartnerPortal({
   const [kbKeywords, setKbKeywords] = useState('');
   const [syncToCard, setSyncToCard] = useState(true);
   const [uploadingKb, setUploadingKb] = useState(false);
+  const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(
+    null
+  );
+  const [initialLoadError, setInitialLoadError] = useState<string | null>(null);
   const [kbFeedback, setKbFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -183,17 +192,19 @@ export default function PharmacyPartnerPortal({
   const fetchAnalytics = useCallback(async () => {
     setLoadingAnalytics(true);
     try {
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `/api/v1/ads/conversions/redeem?pharmacyId=${encodeURIComponent(pharmacyId)}`,
-        { credentials: 'same-origin', cache: 'no-store' }
+        { credentials: 'same-origin', cache: 'no-store' },
+        18_000
       );
-      const data = (await res.json().catch(() => ({}))) as {
+      const data = await parseJsonSafe<{
         pharmacy?: PharmacyPartner | null;
         metrics?: PharmacyAnalyticsSummary[];
         recentAttributions?: ClaimedAttribution[];
         error?: string;
-      };
+      }>(res);
       if (res.ok) {
+        setInitialLoadError(null);
         setStoreInfo(data.pharmacy ?? null);
         setAnalytics(data.metrics ?? []);
         setRecentAttributions(data.recentAttributions ?? []);
@@ -203,10 +214,12 @@ export default function PharmacyPartnerPortal({
           message: data.error || '讀取統計資料失敗，請重新整理或確認登入狀態。',
         });
       }
-    } catch {
+    } catch (err) {
       setRedeemFeedback({
         type: 'error',
-        message: '網路連線異常，暫時無法讀取統計資料。',
+        message: isAbortOrTimeoutError(err)
+          ? '讀取統計資料逾時，請確認網路後重試。'
+          : '網路連線異常，暫時無法讀取統計資料。',
       });
     } finally {
       setLoadingAnalytics(false);
@@ -216,28 +229,32 @@ export default function PharmacyPartnerPortal({
   const fetchKnowledge = useCallback(async () => {
     setLoadingKb(true);
     try {
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `/api/v1/pharmacy/knowledge?pharmacyId=${encodeURIComponent(
           pharmacyId
         )}&includePlatformGuide=false`,
-        { credentials: 'same-origin', cache: 'no-store' }
+        { credentials: 'same-origin', cache: 'no-store' },
+        18_000
       );
-      const data = (await res.json().catch(() => ({}))) as {
+      const data = await parseJsonSafe<{
         docs?: PharmacyKnowledgeDoc[];
         error?: string;
-      };
+      }>(res);
       if (res.ok) {
+        setInitialLoadError(null);
         setKbDocs(data.docs ?? []);
       } else {
         setKbFeedback({
           type: 'error',
-          message: data.error || '讀取知識庫清單失敗，請稍後再試。',
+          message: data.error || '讀取門市資訊清單失敗，請稍後再試。',
         });
       }
-    } catch {
+    } catch (err) {
       setKbFeedback({
         type: 'error',
-        message: '網路連線異常，暫時無法讀取知識庫。',
+        message: isAbortOrTimeoutError(err)
+          ? '讀取門市資訊逾時，請確認網路後重試。'
+          : '網路連線異常，暫時無法讀取門市資訊。',
       });
     } finally {
       setLoadingKb(false);
@@ -251,36 +268,52 @@ export default function PharmacyPartnerPortal({
     (async () => {
       try {
         const [analyticsRes, kbRes] = await Promise.all([
-          fetch(
+          fetchWithTimeout(
             `/api/v1/ads/conversions/redeem?pharmacyId=${encodeURIComponent(pharmacyId)}`,
-            { credentials: 'same-origin', cache: 'no-store' }
+            { credentials: 'same-origin', cache: 'no-store' },
+            18_000
           ),
-          fetch(
+          fetchWithTimeout(
             `/api/v1/pharmacy/knowledge?pharmacyId=${encodeURIComponent(
               pharmacyId
             )}&includePlatformGuide=false`,
-            { credentials: 'same-origin', cache: 'no-store' }
+            { credentials: 'same-origin', cache: 'no-store' },
+            18_000
           ),
         ]);
         if (cancelled) return;
+        let hadErr = false;
         if (analyticsRes.ok) {
-          const data = (await analyticsRes.json().catch(() => ({}))) as {
+          const data = await parseJsonSafe<{
             pharmacy?: PharmacyPartner | null;
             metrics?: PharmacyAnalyticsSummary[];
             recentAttributions?: ClaimedAttribution[];
-          };
+          }>(analyticsRes);
           setStoreInfo(data.pharmacy ?? null);
           setAnalytics(data.metrics ?? []);
           setRecentAttributions(data.recentAttributions ?? []);
+        } else {
+          hadErr = true;
         }
         if (kbRes.ok) {
-          const data = (await kbRes.json().catch(() => ({}))) as {
+          const data = await parseJsonSafe<{
             docs?: PharmacyKnowledgeDoc[];
-          };
+          }>(kbRes);
           setKbDocs(data.docs ?? []);
+        } else {
+          hadErr = true;
         }
-      } catch {
-        // User can manually retry via refresh button
+        setInitialLoadError(
+          hadErr ? '部分門市資料暫時無法載入，請點擊「重新載入」。' : null
+        );
+      } catch (err) {
+        if (!cancelled) {
+          setInitialLoadError(
+            isAbortOrTimeoutError(err)
+              ? '載入門市資料逾時，請確認網路後重試。'
+              : '網路連線異常，暫時無法載入門市資料。'
+          );
+        }
       }
     })();
 
@@ -296,16 +329,20 @@ export default function PharmacyPartnerPortal({
     setRedeemFeedback(null);
 
     try {
-      const res = await fetch('/api/v1/ads/conversions/redeem', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          couponCode: cleanCode,
-          pharmacyId,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
+      const res = await fetchWithTimeout(
+        '/api/v1/ads/conversions/redeem',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            couponCode: cleanCode,
+            pharmacyId,
+          }),
+        },
+        18_000
+      );
+      const data = await parseJsonSafe<{
         errorCode?: string;
         error?: string;
         attribution?: ClaimedAttribution;
@@ -313,7 +350,7 @@ export default function PharmacyPartnerPortal({
           metrics?: PharmacyAnalyticsSummary[];
           recentAttributions?: ClaimedAttribution[];
         };
-      };
+      }>(res);
       if (!res.ok || !data.attribution) {
         setRedeemFeedback({
           type: 'error',
@@ -329,13 +366,15 @@ export default function PharmacyPartnerPortal({
         setRecentAttributions(data.analytics?.recentAttributions ?? []);
         setRedeemFeedback({
           type: 'success',
-          message: `掃描核銷成功！代碼 ${data.attribution.couponCode} 已寫入「${data.attribution.pharmacyName}」去識別化成交紀錄。`,
+          message: `掃描核銷成功！代碼 ${data.attribution.couponCode} 已記入「${data.attribution.pharmacyName}」匿名核銷紀錄。`,
         });
       }
-    } catch {
+    } catch (err) {
       setRedeemFeedback({
         type: 'error',
-        message: '網路連線異常，核銷作業暫時無法完成，請稍後重試。',
+        message: isAbortOrTimeoutError(err)
+          ? '核銷請求逾時，請確認紀錄狀態後再試。'
+          : '網路連線異常，核銷作業暫時無法完成，請稍後重試。',
       });
     } finally {
       setRedeeming(false);
@@ -348,29 +387,33 @@ export default function PharmacyPartnerPortal({
     setUploadingKb(true);
 
     try {
-      const res = await fetch('/api/v1/pharmacy/knowledge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          pharmacyId,
-          category: kbCategory,
-          title: kbTitle,
-          content: kbContent,
-          priceOrOfferNote: kbPriceOrOffer,
-          keywords: kbKeywords
-            .split(/[,，、\s]+/)
-            .map((k) => k.trim())
-            .filter(Boolean),
-          updatedBy: currentUser.displayName,
-          syncToRecommendationCard: syncToCard,
-          productCategory: kbProductCat,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
+      const res = await fetchWithTimeout(
+        '/api/v1/pharmacy/knowledge',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            pharmacyId,
+            category: kbCategory,
+            title: kbTitle,
+            content: kbContent,
+            priceOrOfferNote: kbPriceOrOffer,
+            keywords: kbKeywords
+              .split(/[,，、\s]+/)
+              .map((k) => k.trim())
+              .filter(Boolean),
+            updatedBy: currentUser.displayName,
+            syncToRecommendationCard: syncToCard,
+            productCategory: kbProductCat,
+          }),
+        },
+        20_000
+      );
+      const data = await parseJsonSafe<{
         error?: string;
         docs?: PharmacyKnowledgeDoc[];
-      };
+      }>(res);
       if (!res.ok) {
         setKbFeedback({
           type: 'error',
@@ -385,13 +428,15 @@ export default function PharmacyPartnerPortal({
         onKnowledgeMutated();
         setKbFeedback({
           type: 'success',
-          message: `已成功上架至「${storeName}」知識庫並即時生效！`,
+          message: `已成功上架至「${storeName}」並即時生效！`,
         });
       }
-    } catch {
+    } catch (err) {
       setKbFeedback({
         type: 'error',
-        message: '網路連線異常，上架失敗，請稍後重試。',
+        message: isAbortOrTimeoutError(err)
+          ? '上架等待較久已逾時，請確認網路後再試。'
+          : '網路連線異常，上架失敗，請稍後重試。',
       });
     } finally {
       setUploadingKb(false);
@@ -399,27 +444,23 @@ export default function PharmacyPartnerPortal({
   };
 
   const handleDeleteKnowledge = async (docId: string) => {
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm('確定要刪除此筆門市知識庫條目嗎？刪除後無法復原。')
-    ) {
-      return;
-    }
+    setConfirmDeleteDocId(null);
     try {
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `/api/v1/pharmacy/knowledge?docId=${encodeURIComponent(
           docId
         )}&pharmacyId=${encodeURIComponent(pharmacyId)}`,
-        { method: 'DELETE', credentials: 'same-origin' }
+        { method: 'DELETE', credentials: 'same-origin' },
+        18_000
       );
-      const data = (await res.json().catch(() => ({}))) as {
+      const data = await parseJsonSafe<{
         docs?: PharmacyKnowledgeDoc[];
         error?: string;
-      };
+      }>(res);
       if (!res.ok) {
         setKbFeedback({
           type: 'error',
-          message: data.error || '刪除知識庫條目失敗，請稍後再試。',
+          message: data.error || '下架失敗，請稍後再試。',
         });
         return;
       }
@@ -427,12 +468,14 @@ export default function PharmacyPartnerPortal({
       onKnowledgeMutated();
       setKbFeedback({
         type: 'success',
-        message: '已成功刪除知識庫條目。',
+        message: '已成功下架該筆門市資訊。',
       });
-    } catch {
+    } catch (err) {
       setKbFeedback({
         type: 'error',
-        message: '網路連線異常，刪除失敗，請稍後再試。',
+        message: isAbortOrTimeoutError(err)
+          ? '下架等待較久已逾時，請稍後再試。'
+          : '網路連線異常，下架失敗，請稍後再試。',
       });
     }
   };
@@ -476,7 +519,7 @@ export default function PharmacyPartnerPortal({
                 <span className="text-xl font-extrabold tracking-tight text-[#2B2D42] leading-none truncate">
                   好家在
                 </span>
-                <span className="text-[11px] font-bold text-[#E07A38] mt-1 leading-none truncate">
+                <span className="text-xs font-bold text-[#E07A38] mt-1 leading-none truncate">
                   合作藥局端
                 </span>
               </span>
@@ -489,7 +532,7 @@ export default function PharmacyPartnerPortal({
                 onClick={onOpenPersonaSheet}
                 title={`帳號：${personaDisplayName}`}
                 aria-label={`目前帳號 ${personaDisplayName}`}
-                className="inline-flex items-center gap-1.5 h-10 sm:h-11 px-2.5 sm:px-3 rounded-full border border-[#F6D5BE] bg-[#FFF4EC] text-[#C05621] font-extrabold text-xs sm:text-sm hover:bg-[#FFE8D6] active:scale-95 transition-all shrink-0 max-w-[150px] sm:max-w-[200px]"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-2.5 sm:px-3 rounded-full border border-[#F6D5BE] bg-[#FFF4EC] text-[#C05621] font-extrabold text-xs sm:text-sm hover:bg-[#FFE8D6] active:scale-95 transition-all shrink-0 max-w-[150px] sm:max-w-[200px]"
               >
                 <Store className="h-4 w-4 text-[#E07A38] shrink-0" aria-hidden="true" />
                 <span className="truncate whitespace-nowrap">
@@ -533,7 +576,7 @@ export default function PharmacyPartnerPortal({
                   {currentUser.displayName}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] md:text-xs font-semibold text-[#1F7A6F]">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1F7A6F]">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">
                   僅存取本店營運資料 · 與他店及病患個資完全隔離
@@ -546,6 +589,26 @@ export default function PharmacyPartnerPortal({
         {/* 2. Scrollable Partner Workspace */}
         <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain">
           <div className="max-w-5xl mx-auto px-3.5 md:px-6 py-4 md:py-6 pb-8 space-y-5">
+            {initialLoadError && (
+              <AccessibleAlert
+                tone="rose"
+                action={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void fetchAnalytics();
+                      void fetchKnowledge();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5EDE4] hover:bg-[#ECE0D3] text-[#2B2D42] px-4 min-h-[44px] text-sm font-bold"
+                  >
+                    <RefreshCw className="h-4 w-4 shrink-0" />
+                    <span>重新載入</span>
+                  </button>
+                }
+              >
+                {initialLoadError}
+              </AccessibleAlert>
+            )}
             {storeInfo && (
               <div className="rounded-2xl border border-[#E6DFD3] bg-[#FFFEFC] px-3.5 py-2.5 text-xs text-[#5B6874] flex items-start gap-2">
                 <MapPin className="h-4 w-4 text-[#B5653B] shrink-0 mt-0.5" />
@@ -681,7 +744,7 @@ export default function PharmacyPartnerPortal({
                                   <p className="font-mono text-xs font-bold text-[#24313C] truncate">
                                     {c.couponCode}
                                   </p>
-                                  <p className="text-[11px] text-[#5B6874]">
+                                  <p className="text-xs text-[#5B6874]">
                                     {c.status === 'REDEEMED'
                                       ? '已核銷'
                                       : '待掃描核銷'}
@@ -713,7 +776,7 @@ export default function PharmacyPartnerPortal({
                       <div className="flex items-center justify-between gap-2">
                         <h2 className="text-base font-bold text-[#24313C] flex items-center gap-2">
                           <BarChart3 className="h-5 w-5 text-[#B5653B]" />
-                          <span>本店去識別化核銷明細</span>
+                          <span>本店匿名核銷紀錄（不含個資）</span>
                         </h2>
                         <button
                           type="button"
@@ -772,16 +835,20 @@ export default function PharmacyPartnerPortal({
                           <span>本店最新上架資訊</span>
                         </h1>
                         <p className="text-xs text-[#5B6874] leading-relaxed">
-                          上架「{storeName}」最新營業時間、慢箋規則、設施或合法非處方用品。送出後立即同步至本店知識庫與推薦卡片。
+                          上架「{storeName}」最新營業時間、慢箋規則、設施或合法非處方用品。送出後立即同步至門市問答與推薦卡片。
                         </p>
                       </div>
 
                       <form onSubmit={handleUploadKnowledge} className="space-y-3.5">
                         <div className="space-y-1">
-                          <label className="block text-xs font-bold text-[#3C4A56]">
-                            知識庫資訊分類
+                          <label
+                            htmlFor="kb-category"
+                            className="block text-xs font-bold text-[#3C4A56]"
+                          >
+                            資訊分類
                           </label>
                           <select
+                            id="kb-category"
                             value={kbCategory}
                             onChange={(e) =>
                               setKbCategory(
@@ -800,10 +867,14 @@ export default function PharmacyPartnerPortal({
 
                         {kbCategory === 'NON_RX_PRODUCTS' && (
                           <div className="space-y-1">
-                            <label className="block text-xs font-bold text-[#3C4A56]">
+                            <label
+                              htmlFor="kb-product-cat"
+                              className="block text-xs font-bold text-[#3C4A56]"
+                            >
                               非處方用品族群分類
                             </label>
                             <select
+                              id="kb-product-cat"
                               value={kbProductCat}
                               onChange={(e) =>
                                 setKbProductCat(
@@ -822,10 +893,14 @@ export default function PharmacyPartnerPortal({
                         )}
 
                         <div className="space-y-1">
-                          <label className="block text-xs font-bold text-[#3C4A56]">
+                          <label
+                            htmlFor="kb-title"
+                            className="block text-xs font-bold text-[#3C4A56]"
+                          >
                             上架標題（必填）
                           </label>
                           <input
+                            id="kb-title"
                             type="text"
                             required
                             value={kbTitle}
@@ -836,10 +911,14 @@ export default function PharmacyPartnerPortal({
                         </div>
 
                         <div className="space-y-1">
-                          <label className="block text-xs font-bold text-[#3C4A56]">
+                          <label
+                            htmlFor="kb-content"
+                            className="block text-xs font-bold text-[#3C4A56]"
+                          >
                             詳細說明（必填）
                           </label>
                           <textarea
+                            id="kb-content"
                             required
                             rows={3}
                             value={kbContent}
@@ -851,10 +930,14 @@ export default function PharmacyPartnerPortal({
 
                         <div className="space-y-3">
                           <div className="space-y-1">
-                            <label className="block text-xs font-bold text-[#3C4A56]">
+                            <label
+                              htmlFor="kb-price"
+                              className="block text-xs font-bold text-[#3C4A56]"
+                            >
                               價格／時段／優惠說明（選填）
                             </label>
                             <input
+                              id="kb-price"
                               type="text"
                               value={kbPriceOrOffer}
                               onChange={(e) => setKbPriceOrOffer(e.target.value)}
@@ -863,10 +946,14 @@ export default function PharmacyPartnerPortal({
                             />
                           </div>
                           <div className="space-y-1">
-                            <label className="block text-xs font-bold text-[#3C4A56]">
-                              檢索關鍵字（選填，逗號分隔）
+                            <label
+                              htmlFor="kb-keywords"
+                              className="block text-xs font-bold text-[#3C4A56]"
+                            >
+                              搜尋關鍵字（選填，逗號分隔）
                             </label>
                             <input
+                              id="kb-keywords"
                               type="text"
                               value={kbKeywords}
                               onChange={(e) => setKbKeywords(e.target.value)}
@@ -906,7 +993,7 @@ export default function PharmacyPartnerPortal({
                           ) : (
                             <Plus className="h-4 w-4" />
                           )}
-                          <span>合規檢核並上架至本店知識庫</span>
+                          <span>檢查並上架門市資訊</span>
                         </AccessibleButton>
                       </form>
                     </AccessibleCard>
@@ -917,10 +1004,10 @@ export default function PharmacyPartnerPortal({
                         <div>
                           <h2 className="text-base font-bold text-[#24313C] flex items-center gap-2">
                             <BookOpen className="h-5 w-5 text-[#4A6B82]" />
-                            <span>本店生效知識庫（{kbDocs.length} 筆）</span>
+                            <span>本店已上架資訊（{kbDocs.length} 筆）</span>
                           </h2>
                           <p className="text-xs text-[#5B6874] mt-0.5">
-                            僅顯示「{storeName}」專屬條目，不含其他藥局資料
+                            僅顯示「{storeName}」專屬資訊，不含其他藥局資料
                           </p>
                         </div>
                         <button
@@ -935,10 +1022,10 @@ export default function PharmacyPartnerPortal({
                       {loadingKb ? (
                         <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#5B6874]">
                           <Loader2 className="h-4 w-4 animate-spin" />
-                          <span>載入本店知識庫...</span>
+                          <span>載入門市資訊...</span>
                         </div>
                       ) : kbDocs.length === 0 ? (
-                        <p className="text-xs text-[#6A7682]">本店尚無條目。</p>
+                        <p className="text-xs text-[#6A7682]">本店尚無已上架資訊。</p>
                       ) : (
                         <div className="space-y-3">
                           {kbDocs.map((doc) => (
@@ -952,7 +1039,7 @@ export default function PharmacyPartnerPortal({
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="space-y-0.5 min-w-0">
-                                  <p className="text-[11px] font-semibold text-[#5B6874] flex flex-wrap items-center gap-x-1.5">
+                                  <p className="text-xs font-semibold text-[#5B6874] flex flex-wrap items-center gap-x-1.5">
                                     <span>{CATEGORY_LABEL_MAP[doc.category]}</span>
                                     {doc.isNewlyUploaded && (
                                       <span className="font-bold text-[#B5653B]">
@@ -965,16 +1052,38 @@ export default function PharmacyPartnerPortal({
                                   </h3>
                                 </div>
 
-                                {doc.isNewlyUploaded && (
-                                  <button
-                                    type="button"
-                                    aria-label="下架此條目"
-                                    onClick={() => void handleDeleteKnowledge(doc.docId)}
-                                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#7A2828] hover:bg-[#FDF2F2] transition-all active:scale-[0.96] shrink-0"
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </button>
-                                )}
+                                {doc.isNewlyUploaded &&
+                                  (confirmDeleteDocId === doc.docId ? (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleDeleteKnowledge(doc.docId)
+                                        }
+                                        className="min-h-[44px] px-3 rounded-xl bg-[#C53030] hover:bg-[#9B2C2C] text-white text-xs font-bold"
+                                      >
+                                        確定下架
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteDocId(null)}
+                                        className="min-h-[44px] px-2.5 rounded-xl border border-[#EFE6DD] bg-white text-[#4B5563] text-xs font-bold"
+                                      >
+                                        取消
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      aria-label="下架此門市資訊"
+                                      onClick={() =>
+                                        setConfirmDeleteDocId(doc.docId)
+                                      }
+                                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#7A2828] hover:bg-[#FDF2F2] transition-all active:scale-[0.96] shrink-0"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </button>
+                                  ))}
                               </div>
 
                               <p className="text-xs text-[#3C4A56] leading-relaxed">
@@ -987,7 +1096,7 @@ export default function PharmacyPartnerPortal({
                                 </p>
                               )}
 
-                              <p className="text-[11px] text-[#6A7682] pt-1 border-t border-[#E6DFD3]/70 tabular-nums">
+                              <p className="text-xs text-[#6A7682] pt-1 border-t border-[#E6DFD3]/70 tabular-nums">
                                 更新者：{doc.updatedBy} ·{' '}
                                 {formatDateTimeTw(doc.updatedAt)}
                               </p>

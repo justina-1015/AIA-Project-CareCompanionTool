@@ -12,6 +12,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AccessibleAlert } from './ui/AccessiblePrimitives';
+import {
+  fetchWithTimeout,
+  isAbortOrTimeoutError,
+  parseJsonSafe,
+} from '@/lib/fetch-utils';
 import type { RagCitation, RagQaResponse } from '@/lib/types';
 
 interface QaMessage {
@@ -80,19 +85,23 @@ export default function PharmacyRagQaPanel({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/v1/pharmacy/rag-qa', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: trimmed,
-          pharmacyId,
-          district,
-          audience,
-        }),
-      });
-      const data = (await res.json()) as RagQaResponse & { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error || '知識庫問答服務暫時無法回應');
+      const res = await fetchWithTimeout(
+        '/api/v1/pharmacy/rag-qa',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: trimmed,
+            pharmacyId,
+            district,
+            audience,
+          }),
+        },
+        20_000
+      );
+      const data = await parseJsonSafe<RagQaResponse & { error?: string }>(res);
+      if (!res.ok || typeof data.answer !== 'string') {
+        throw new Error(data.error || '門市問答服務暫時無法回應');
       }
 
       const botMsg: QaMessage = {
@@ -106,7 +115,11 @@ export default function PharmacyRagQaPanel({
       setMessages((prev) => [...prev, botMsg]);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : '知識庫查詢失敗，請稍後再試。'
+        isAbortOrTimeoutError(err)
+          ? '查詢等待較久已逾時，請確認網路後再試一次。'
+          : err instanceof Error
+            ? err.message
+            : '門市資訊查詢失敗，請稍後再試。'
       );
     } finally {
       setLoading(false);
@@ -131,7 +144,7 @@ export default function PharmacyRagQaPanel({
               }`}
             >
               {audience === 'PHARMACY_PARTNER'
-                ? '藥局服務與照護用品知識庫問答'
+                ? '門市服務與照護用品問答'
                 : '藥局服務與照護用品小幫手'}
             </h2>
             <p
@@ -140,7 +153,7 @@ export default function PharmacyRagQaPanel({
               }`}
             >
               {typeof knowledgeCount === 'number'
-                ? `門市已上架知識庫 · 共 ${knowledgeCount} 筆`
+                ? `門市已上架資訊 · 共 ${knowledgeCount} 筆`
                 : '僅依據合作藥局最新上架資訊精準回答'}
             </p>
           </div>
@@ -157,12 +170,12 @@ export default function PharmacyRagQaPanel({
         <div className="min-w-0 flex-1 space-y-0.5 leading-relaxed">
           <p>
             {audience === 'PHARMACY_PARTNER'
-              ? '非醫療諮詢｜所有回答皆嚴格引用知識庫內容並自動攔截醫療診斷提問'
+              ? '非醫療諮詢｜所有回答皆依據已上架的門市資訊與公告，並自動攔截醫療診斷提問'
               : '非醫療諮詢｜僅提供藥局營業服務、設施與合法非處方照護用品查詢'}
           </p>
           {latestUploadedTitle && (
             <p className="text-[#1F7A6F]">
-              最新上架已納入檢索：{latestUploadedTitle}
+              最新上架資訊：{latestUploadedTitle}
             </p>
           )}
         </div>
@@ -296,7 +309,7 @@ export default function PharmacyRagQaPanel({
         {loading && (
           <div className="inline-flex items-center gap-2 rounded-2xl bg-white border border-[#DFD6CC] shadow-sm px-4 py-2.5 text-xs sm:text-sm font-bold text-[#1F7A6F]">
             <Loader2 className="h-4 w-4 animate-spin text-[#2A9D8F]" />
-            <span>正在檢索最新藥局知識庫...</span>
+            <span>正在幫您查找最新藥局資訊...</span>
           </div>
         )}
 

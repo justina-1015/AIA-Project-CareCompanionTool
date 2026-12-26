@@ -3,11 +3,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Loader2,
   MessageCircle,
+  RefreshCw,
   Store,
   Ticket,
 } from 'lucide-react';
@@ -20,6 +22,11 @@ import {
   AccessibleButton,
 } from './ui/AccessiblePrimitives';
 import { formatDistanceLabel } from '@/lib/calendar-utils';
+import {
+  fetchWithTimeout,
+  isAbortOrTimeoutError,
+  parseJsonSafe,
+} from '@/lib/fetch-utils';
 import { deriveAgeGroup, getTodayDateStr } from '@/lib/nhi-calculator';
 import type {
   Caree,
@@ -74,7 +81,12 @@ export default function PrescriptionsTab({
   const effectiveSubTab: 'pharmacies' | 'vouchers' =
     subTab === 'vouchers' ? 'vouchers' : 'pharmacies';
 
-  const [successAlert, setSuccessAlert] = useState<string | null>(null);
+  const [feedbackAlert, setFeedbackAlert] = useState<{
+    tone: 'mist' | 'rose' | 'apricot';
+    message: string;
+    action?: 'vouchers' | 'home' | 'retry';
+  } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [showRxBinder, setShowRxBinder] = useState(false);
 
   const careeDistrict = activeCaree.generalDemographics.district || '台北市大安區';
@@ -103,8 +115,9 @@ export default function PrescriptionsTab({
     };
   }, []);
 
-  const currentQueryKey = `${ageGroup}|${gender}|${knowledgeRevision}`;
+  const currentQueryKey = `${ageGroup}|${gender}|${knowledgeRevision}|${reloadNonce}`;
   const loadingPharmacies = loadedQueryKey !== currentQueryKey;
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,28 +126,35 @@ export default function PrescriptionsTab({
       ageGroup,
       gender,
     });
-    fetch(`/api/v1/ads/pharmacies?${params.toString()}`)
-      .then((res) =>
-        res
-          .json()
-          .catch(() => ({}))
-          .then((raw) => ({
-            ok: res.ok,
-            data: raw as { pharmacies?: PharmacyPartner[]; error?: string },
-          }))
-      )
-      .then(({ ok, data }) => {
-        if (!cancelled) {
-          if (ok) {
-            setPharmacies(data.pharmacies ?? []);
-          } else {
-            setSuccessAlert(data.error || '暫時無法載入合作藥局資料，請稍後重試。');
-          }
+    fetchWithTimeout(`/api/v1/ads/pharmacies?${params.toString()}`, {}, 18_000)
+      .then(async (res) => {
+        const data = await parseJsonSafe<{
+          pharmacies?: PharmacyPartner[];
+          error?: string;
+        }>(res);
+        if (cancelled) return;
+        if (res.ok) {
+          setLoadFailed(false);
+          setPharmacies(data.pharmacies ?? []);
+        } else {
+          setLoadFailed(true);
+          setFeedbackAlert({
+            tone: 'rose',
+            message: data.error || '暫時無法載入合作藥局資料，請稍後重試。',
+            action: 'retry',
+          });
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
-          setSuccessAlert('網路連線異常，暫時無法載入合作藥局清單。');
+          setLoadFailed(true);
+          setFeedbackAlert({
+            tone: 'rose',
+            message: isAbortOrTimeoutError(err)
+              ? '載入藥局逾時，請確認網路連線後重試。'
+              : '網路連線異常，暫時無法載入合作藥局清單。',
+            action: 'retry',
+          });
         }
       })
       .finally(() => {
@@ -143,7 +163,7 @@ export default function PrescriptionsTab({
     return () => {
       cancelled = true;
     };
-  }, [ageGroup, gender, knowledgeRevision, currentQueryKey]);
+  }, [ageGroup, gender, knowledgeRevision, reloadNonce, currentQueryKey]);
 
   const rankedPharmacies = useMemo(
     () => sortPharmaciesByAddress(pharmacies, careeAddress, careeDistrict),
@@ -175,6 +195,11 @@ export default function PrescriptionsTab({
   const isCouponClaimed = (pharmacy: PharmacyPartner) =>
     claimedByPharmacyId.has(pharmacy.pharmacyId);
 
+  const activeCouponCount = useMemo(
+    () => claimedCoupons.filter((c) => c.status === 'ACTIVE').length,
+    [claimedCoupons]
+  );
+
   const unclaimedPharmacies = useMemo(
     () => pharmacies.filter((p) => !claimedByPharmacyId.has(p.pharmacyId)),
     [pharmacies, claimedByPharmacyId]
@@ -199,14 +224,18 @@ export default function PrescriptionsTab({
         const batch = unclaimedPharmacies.slice(i, i + batchSize);
         const results = await Promise.allSettled(
           batch.map(async (pharmacy) => {
-            const res = await fetch('/api/v1/ads/attributions', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ pharmacyId: pharmacy.pharmacyId }),
-            });
-            const data = (await res.json().catch(() => ({}))) as {
+            const res = await fetchWithTimeout(
+              '/api/v1/ads/attributions',
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pharmacyId: pharmacy.pharmacyId }),
+              },
+              18_000
+            );
+            const data = await parseJsonSafe<{
               attribution?: ClaimedAttribution;
-            };
+            }>(res);
             if (!res.ok || !data.attribution) {
               throw new Error('claim failed');
             }
@@ -231,13 +260,19 @@ export default function PrescriptionsTab({
             onCouponClaimed(attr);
           }
         }
-        setSuccessAlert(
-          failedCount > 0
-            ? `已領取 ${newlyClaimed.length} 張優惠券（存入「已存優惠券」），另有 ${failedCount} 張暫時失敗，請稍後再試。`
-            : `已一鍵領取 ${newlyClaimed.length} 張優惠券，全數存入「已存優惠券」！`
-        );
+        setFeedbackAlert({
+          tone: failedCount > 0 ? 'apricot' : 'mist',
+          message:
+            failedCount > 0
+              ? `已領取 ${newlyClaimed.length} 張優惠券（存入「已存優惠券」），另有 ${failedCount} 張暫時失敗，請稍後再試。`
+              : `已一鍵領取 ${newlyClaimed.length} 張優惠券，全數存入「已存優惠券」！`,
+          action: 'vouchers',
+        });
       } else if (failedCount > 0) {
-        setSuccessAlert('目前無法領取優惠券，請稍後再試一次。');
+        setFeedbackAlert({
+          tone: 'rose',
+          message: '目前無法領取優惠券，請稍後再試一次。',
+        });
       }
     } finally {
       if (mountedRef.current) {
@@ -250,9 +285,10 @@ export default function PrescriptionsTab({
     if (claimingAll) return;
     const existing = findClaimedCoupon(pharmacy);
     if (existing) {
-      setSuccessAlert(
-        `您已領取過「${pharmacy.name}」的優惠券，已為您開啟「已存優惠券」。`
-      );
+      setFeedbackAlert({
+        tone: 'mist',
+        message: `您已領取過「${pharmacy.name}」的優惠券，已為您開啟「已存優惠券」。`,
+      });
       onChangeSubTab('vouchers');
       return;
     }
@@ -260,25 +296,39 @@ export default function PrescriptionsTab({
     if (claimingId === pharmacy.pharmacyId) return;
     setClaimingId(pharmacy.pharmacyId);
     try {
-      const res = await fetch('/api/v1/ads/attributions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pharmacyId: pharmacy.pharmacyId }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
+      const res = await fetchWithTimeout(
+        '/api/v1/ads/attributions',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pharmacyId: pharmacy.pharmacyId }),
+        },
+        18_000
+      );
+      const data = await parseJsonSafe<{
         attribution?: ClaimedAttribution;
         error?: string;
-      };
+      }>(res);
       if (res.ok && data.attribution) {
         onCouponClaimed(data.attribution);
-        setSuccessAlert(
-          `已領取「${pharmacy.name}」優惠券，已收存於「已存優惠券」！`
-        );
+        setFeedbackAlert({
+          tone: 'mist',
+          message: `已領取「${pharmacy.name}」優惠券，已收存於「已存優惠券」！`,
+          action: 'vouchers',
+        });
       } else {
-        setSuccessAlert(data.error || '目前無法領取此優惠券，請稍後再試。');
+        setFeedbackAlert({
+          tone: 'rose',
+          message: data.error || '目前無法領取此優惠券，請稍後再試。',
+        });
       }
-    } catch {
-      setSuccessAlert('網路連線異常，領取優惠券失敗，請稍後再試。');
+    } catch (err) {
+      setFeedbackAlert({
+        tone: 'rose',
+        message: isAbortOrTimeoutError(err)
+          ? '領取優惠券等待較久已逾時，請稍後再試一次。'
+          : '網路連線異常，領取優惠券失敗，請稍後再試。',
+      });
     } finally {
       if (mountedRef.current) {
         setClaimingId(null);
@@ -292,11 +342,13 @@ export default function PrescriptionsTab({
   ) => {
     const targetRx = careeRx.find((r) => r.prescriptionId === prescriptionId);
     onSelectPrescriptionPharmacy(prescriptionId, pharmacy.pharmacyId);
-    setSuccessAlert(
-      targetRx
+    setFeedbackAlert({
+      tone: 'mist',
+      message: targetRx
         ? `已將「${pharmacy.name}」設為「${targetRx.title}」的領藥藥局！`
-        : `已選擇「${pharmacy.name}」為領藥藥局！`
-    );
+        : `已選擇「${pharmacy.name}」為領藥藥局！`,
+      action: 'home',
+    });
   };
 
   return (
@@ -337,48 +389,72 @@ export default function PrescriptionsTab({
         >
           <Ticket className="h-4 w-4 shrink-0" />
           <span>已存優惠券</span>
-          {claimedCoupons.length > 0 && (
+          {activeCouponCount > 0 && (
             <span className="rounded-full bg-[#E07A38] text-white px-2 py-0.5 text-xs leading-none font-bold tabular-nums shrink-0">
-              {claimedCoupons.length}
+              {activeCouponCount}
             </span>
           )}
         </button>
       </div>
 
-      {successAlert && (
+      {feedbackAlert && (
         <AccessibleAlert
-          tone="mist"
-          icon={<CheckCircle2 className="h-5 w-5 text-[#2A9D8F]" />}
-          onDismiss={() => setSuccessAlert(null)}
+          tone={feedbackAlert.tone}
+          icon={
+            feedbackAlert.tone === 'mist' ? (
+              <CheckCircle2 className="h-5 w-5 text-[#2A9D8F]" />
+            ) : (
+              <AlertTriangle
+                className={`h-5 w-5 ${
+                  feedbackAlert.tone === 'rose'
+                    ? 'text-[#C53030]'
+                    : 'text-[#E07A38]'
+                }`}
+              />
+            )
+          }
+          onDismiss={() => setFeedbackAlert(null)}
           dismissLabel="關閉操作提示"
           action={
-            successAlert.includes('已存優惠券') &&
+            feedbackAlert.action === 'vouchers' &&
             effectiveSubTab !== 'vouchers' ? (
               <button
                 type="button"
                 onClick={() => {
                   onChangeSubTab('vouchers');
-                  setSuccessAlert(null);
+                  setFeedbackAlert(null);
                 }}
                 className="rounded-xl bg-[#F5EDE4] hover:bg-[#ECE0D3] text-[#2B2D42] px-4 min-h-[44px] text-sm font-bold break-words whitespace-normal"
               >
                 查看已存優惠券
               </button>
-            ) : onJumpToHome && successAlert.includes('領藥藥局') ? (
+            ) : onJumpToHome && feedbackAlert.action === 'home' ? (
               <button
                 type="button"
                 onClick={() => {
-                  setSuccessAlert(null);
+                  setFeedbackAlert(null);
                   onJumpToHome();
                 }}
                 className="rounded-xl bg-[#F5EDE4] hover:bg-[#ECE0D3] text-[#2B2D42] px-4 min-h-[44px] text-sm font-bold break-words whitespace-normal"
               >
                 回首頁查看慢箋
               </button>
+            ) : feedbackAlert.action === 'retry' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackAlert(null);
+                  setReloadNonce((n) => n + 1);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5EDE4] hover:bg-[#ECE0D3] text-[#2B2D42] px-4 min-h-[44px] text-sm font-bold break-words whitespace-normal"
+              >
+                <RefreshCw className="h-4 w-4 shrink-0" />
+                <span>重新載入</span>
+              </button>
             ) : undefined
           }
         >
-          {successAlert}
+          {feedbackAlert.message}
         </AccessibleAlert>
       )}
 
@@ -388,6 +464,32 @@ export default function PrescriptionsTab({
             <div className="py-10 flex items-center justify-center gap-2 text-sm text-[#6B7280]">
               <Loader2 className="h-5 w-5 animate-spin text-[#2A9D8F]" />
               <span>正在載入附近健保藥局...</span>
+            </div>
+          ) : pharmacies.length === 0 ? (
+            <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFFFF] p-6 sm:p-8 text-center space-y-3 shadow-sm">
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-[#FFF4EC] border border-[#F6D5BE] flex items-center justify-center">
+                <Store className="h-6 w-6 text-[#E07A38]" aria-hidden="true" />
+              </div>
+              <h2 className="text-base font-extrabold text-[#2B2D42]">
+                {loadFailed ? '暫時無法載入附近藥局' : '目前尚無符合條件的合作藥局'}
+              </h2>
+              <p className="text-sm text-[#6B7280] leading-relaxed max-w-md mx-auto">
+                {loadFailed
+                  ? '請確認網路連線後點擊下方按鈕重新載入。'
+                  : '您可以稍後重新整理查看最新合作藥局清單與優惠。'}
+              </p>
+              <AccessibleButton
+                type="button"
+                variant="orange"
+                elderMode={elderMode}
+                onClick={() => {
+                  setFeedbackAlert(null);
+                  setReloadNonce((n) => n + 1);
+                }}
+              >
+                <RefreshCw className="h-4 w-4 shrink-0" />
+                <span>重新載入附近藥局</span>
+              </AccessibleButton>
             </div>
           ) : (
             <div className="space-y-6">

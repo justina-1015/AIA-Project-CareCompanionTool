@@ -19,14 +19,17 @@ import { AccessibleButton } from './ui/AccessiblePrimitives';
 import { getTodayDateStr } from '@/lib/nhi-calculator';
 import {
   formatDailyObservationDraft,
-  getVoiceRecorderSupportIssue,
-  IN_APP_BROWSER_ERROR_MESSAGE,
+  getDetailedVoiceSupportIssue,
+  getInAppBrowserErrorMessage,
+  isInAppBrowserUserAgent,
   isPermissionOrInAppError,
+  MIC_PERMISSION_DENIED_MESSAGE,
   MIN_RECORDED_AUDIO_BYTES,
   NO_SPEECH_ERROR_MESSAGE,
   pickSupportedRecorderMimeType,
   SHORT_AUDIO_ERROR_MESSAGE,
   stripAudioMimeCodecs,
+  VOICE_TIMEOUT_MESSAGE,
 } from '@/lib/voice-browser';
 import {
   NO_API_KEY_MESSAGE,
@@ -70,7 +73,7 @@ interface LastRecordedDailyAudio {
 }
 
 const HELPER_WELCOME_TEXT =
-  '我是幫您記錄日常身體感受的小幫手，點上方大按鈕就能直接講話；我只能幫您紀錄，沒有提供醫療諮詢唷！';
+  '點上方大按鈕直接講話，或直接在下方打字即可存入今日紀錄。';
 
 const TOUCH_SAFE =
   'touch-manipulation select-none [-webkit-tap-highlight-color:transparent]';
@@ -155,6 +158,7 @@ export default function DailyRecordHelperPanel({
   const [inputText, setInputText] = useState('');
   const [recording, setRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [isEncoding, setIsEncoding] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [organizingDraft, setOrganizingDraft] = useState(false);
   const [transcribingSeconds, setTranscribingSeconds] = useState(1);
@@ -179,18 +183,19 @@ export default function DailyRecordHelperPanel({
   const timerRef = useRef<number | null>(null);
   const chatStreamRef = useRef<HTMLDivElement | null>(null);
   const draftCardRef = useRef<HTMLDivElement | null>(null);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const didMountRef = useRef(false);
   const mountedRef = useRef(true);
   const msgSeqRef = useRef(1);
 
-  const isBusy = transcribing || organizingDraft;
+  const isBusy = isEncoding || transcribing || organizingDraft;
 
   const checkEnvironment = useCallback((): string | null => {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') {
       return null;
     }
-    const issue = getVoiceRecorderSupportIssue({
+    const issue = getDetailedVoiceSupportIssue({
       userAgent: navigator.userAgent || '',
       hasMediaDevices: Boolean(navigator.mediaDevices?.getUserMedia),
       hasMediaRecorder: typeof MediaRecorder !== 'undefined',
@@ -485,7 +490,7 @@ export default function DailyRecordHelperPanel({
           err instanceof DOMException && err.name === 'AbortError';
         setVoiceNoteError(
           isAbort
-            ? `${NO_SPEECH_ERROR_MESSAGE}（語音辨識逾時，請點「重新轉寫」再試一次）`
+            ? VOICE_TIMEOUT_MESSAGE
             : '語音轉文字服務暫時無法連線，請稍後點「重新轉寫」或改以文字傳送。'
         );
         setCanRetryTranscribe(true);
@@ -570,6 +575,7 @@ export default function DailyRecordHelperPanel({
         const blob = new Blob(chunksRef.current, { type: cleanMime });
 
         if (blob.size === 0 || blob.size < MIN_RECORDED_AUDIO_BYTES) {
+          setIsEncoding(false);
           setVoiceNoteError(SHORT_AUDIO_ERROR_MESSAGE);
           setLastAudio(null);
           setCanRetryTranscribe(false);
@@ -579,11 +585,13 @@ export default function DailyRecordHelperPanel({
         const reader = new FileReader();
         reader.onerror = () => {
           if (!mountedRef.current) return;
+          setIsEncoding(false);
           setTranscribing(false);
           setVoiceNoteError('音訊檔案讀取失敗，請重新錄音或改用文字輸入。');
         };
         reader.onloadend = () => {
           if (!mountedRef.current) return;
+          setIsEncoding(false);
           const dataUrl = typeof reader.result === 'string' ? reader.result : '';
           const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
 
@@ -639,8 +647,10 @@ export default function DailyRecordHelperPanel({
       }, 1000);
     } catch (err) {
       releaseMicrophoneTracks();
-      if (isPermissionOrInAppError(err, ua)) {
-        setVoiceNoteError(IN_APP_BROWSER_ERROR_MESSAGE);
+      if (isInAppBrowserUserAgent(ua)) {
+        setVoiceNoteError(getInAppBrowserErrorMessage(ua));
+      } else if (isPermissionOrInAppError(err, ua)) {
+        setVoiceNoteError(MIC_PERMISSION_DENIED_MESSAGE);
       } else {
         setVoiceNoteError(
           '無法開啟裝置麥克風（可能未授權或無麥克風），請確認瀏覽器麥克風權限，或直接於下方輸入框改傳文字訊息！'
@@ -656,6 +666,7 @@ export default function DailyRecordHelperPanel({
     }
     const rec = mediaRecorderRef.current;
     if (rec && rec.state !== 'inactive') {
+      setIsEncoding(true);
       try {
         if (rec.state === 'recording') {
           rec.requestData();
@@ -746,9 +757,11 @@ export default function DailyRecordHelperPanel({
               <>
                 <Loader2 className="h-5 w-5 animate-spin shrink-0" />
                 <span>
-                  {transcribing
-                    ? '⏳ 國台語語音轉繁體中文中...'
-                    : '✨ AI 一鍵整理重點中...'}
+                  {isEncoding
+                    ? '⏳ 正在準備音檔...'
+                    : transcribing
+                      ? '⏳ 國台語語音轉繁體中文中...'
+                      : '正在整理文字...'}
                 </span>
               </>
             ) : (
@@ -768,9 +781,11 @@ export default function DailyRecordHelperPanel({
               <Loader2 className="h-4 w-4 animate-spin text-[#2A9D8F] shrink-0 mt-1" />
               <div className="min-w-0 flex-1 space-y-0.5">
                 <p className="break-words whitespace-normal leading-relaxed">
-                  {transcribing
-                    ? `⏳ 國台語語音轉繁體中文中...（已等待 ${transcribingSeconds} 秒）`
-                    : '✨ AI 一鍵整理重點中...'}
+                  {isEncoding
+                    ? '⏳ 正在準備音檔，即將轉成文字...'
+                    : transcribing
+                      ? `⏳ 國台語語音轉繁體中文中...（已等待 ${transcribingSeconds} 秒）`
+                      : '正在整理文字...'}
                 </p>
                 <p className="text-xs font-medium text-[#1F7A6F]">
                   處理期間已鎖定錄音與送出按鈕，請稍候片刻
@@ -875,6 +890,20 @@ export default function DailyRecordHelperPanel({
                   <span>重新轉寫</span>
                 </AccessibleButton>
               )}
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  textInputRef.current?.focus();
+                  textInputRef.current?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'center',
+                  });
+                }}
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#2A9D8F] bg-[#EBF8F6] hover:bg-[#DDF2EE] px-3.5 min-h-[44px] text-xs sm:text-sm font-bold text-[#1F7A6F] ${TOUCH_SAFE}`}
+              >
+                <span>改用文字輸入</span>
+              </button>
               <button
                 type="button"
                 disabled={isBusy}
@@ -993,7 +1022,7 @@ export default function DailyRecordHelperPanel({
                 </div>
               )}
 
-              <p className="text-[11px] text-[#6B7280] text-right font-mono tabular-nums">
+              <p className="text-xs text-[#6B7280] text-right font-mono tabular-nums">
                 {m.timeLabel}
               </p>
             </div>
@@ -1005,6 +1034,7 @@ export default function DailyRecordHelperPanel({
       <div className="bg-[#FFFFFF] border-t border-[#EFE6DD] px-3 sm:px-4 py-3 space-y-2">
         <form onSubmit={handleSendText} className="flex items-center gap-2">
           <input
+            ref={textInputRef}
             type="text"
             data-testid="daily-text-input"
             value={inputText}

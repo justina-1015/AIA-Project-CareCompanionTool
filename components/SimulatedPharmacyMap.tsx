@@ -153,7 +153,7 @@ export default function SimulatedPharmacyMap({
             />
           </Suspense>
           {activeEntry && googleMapsUrl && (
-            <div className="border-t border-[#EFE6DD] bg-[#FFFBF7] px-4 py-2.5 pr-16 md:pr-4 flex flex-col items-start gap-1">
+            <div className="border-t border-[#EFE6DD] bg-[#FFFBF7] px-4 py-2.5 flex flex-col items-start gap-1">
               <p className="text-xs font-semibold text-[#5B6874] break-words w-full">
                 {activeEntry.pharmacy.address}
               </p>

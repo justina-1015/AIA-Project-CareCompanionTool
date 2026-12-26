@@ -15,6 +15,11 @@ import {
   X,
 } from 'lucide-react';
 import { AccessibleAlert } from './ui/AccessiblePrimitives';
+import {
+  fetchWithTimeout,
+  isAbortOrTimeoutError,
+  parseJsonSafe,
+} from '@/lib/fetch-utils';
 import type { RagCitation, RagQaResponse } from '@/lib/types';
 
 interface FloatingPharmacyHelperProps {
@@ -51,6 +56,7 @@ export default function FloatingPharmacyHelper({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showFaqs, setShowFaqs] = useState(true);
+  const [inputFocused, setInputFocused] = useState(false);
   const nextIdRef = useRef(1);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -92,17 +98,21 @@ export default function FloatingPharmacyHelper({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/v1/pharmacy/rag-qa', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: trimmed,
-          district,
-          audience: 'FAMILY',
-        }),
-      });
-      const data = (await res.json()) as RagQaResponse & { error?: string };
-      if (!res.ok) {
+      const res = await fetchWithTimeout(
+        '/api/v1/pharmacy/rag-qa',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: trimmed,
+            district,
+            audience: 'FAMILY',
+          }),
+        },
+        20_000
+      );
+      const data = await parseJsonSafe<RagQaResponse & { error?: string }>(res);
+      if (!res.ok || typeof data.answer !== 'string') {
         throw new Error(data.error || '藥局小幫手暫時忙碌中，請稍後再試');
       }
 
@@ -117,9 +127,11 @@ export default function FloatingPharmacyHelper({
       setMessages((prev) => [...prev, botMsg]);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : '查詢藥局小幫手時發生錯誤，請稍後再試。'
+        isAbortOrTimeoutError(err)
+          ? '查詢等待較久已逾時，請確認網路後再試一次。'
+          : err instanceof Error
+            ? err.message
+            : '查詢藥局小幫手時發生錯誤，請稍後再試。'
       );
     } finally {
       setLoading(false);
@@ -130,14 +142,14 @@ export default function FloatingPharmacyHelper({
     <>
       {/* Clean Compact Circular Floating Helper Trigger */}
       {!open && (
-        <div className="absolute bottom-[84px] md:bottom-[92px] right-4 md:right-6 z-40">
+        <div className="absolute bottom-[84px] md:bottom-[92px] right-3 md:right-6 z-40">
           <button
             type="button"
             data-testid="floating-pharmacy-helper-btn"
             onClick={() => onOpenChange(true)}
             aria-label="開啟藥局小幫手（非醫療諮詢）"
             title="藥局小幫手（非醫療諮詢）"
-            className="h-12 w-12 rounded-full bg-[#2A9D8F] hover:bg-[#21867A] text-white shadow-[0_6px_18px_rgba(42,157,143,0.36)] border-2 border-white/80 flex items-center justify-center active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A9D8F] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF7]"
+            className="h-12 w-12 rounded-full bg-[#2A9D8F]/95 hover:bg-[#21867A] text-white shadow-[0_6px_18px_rgba(42,157,143,0.34)] border-2 border-white/80 flex items-center justify-center active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A9D8F] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF7]"
           >
             <MessageCircle className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -171,7 +183,7 @@ export default function FloatingPharmacyHelper({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 16, scale: 0.96 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="absolute bottom-[74px] md:bottom-[88px] right-2.5 left-2.5 md:left-auto md:right-6 md:w-[420px] max-h-[calc(100%-86px)] md:max-h-[78%] z-50 flex flex-col rounded-3xl border-2 border-[#2A9D8F]/40 bg-white shadow-2xl overflow-hidden"
+              className="absolute top-2 bottom-[74px] md:top-auto md:bottom-[88px] right-2.5 left-2.5 md:left-auto md:right-6 md:w-[420px] md:max-h-[78%] z-50 flex flex-col rounded-3xl border-2 border-[#2A9D8F]/40 bg-white shadow-2xl overflow-hidden"
             >
               {/* Saturated Solid Teal Header */}
               <div className="shrink-0 bg-[#2A9D8F] px-4 py-3.5 flex items-center justify-between gap-3">
@@ -207,9 +219,11 @@ export default function FloatingPharmacyHelper({
                 </button>
               </div>
 
-              {/* Persistent Soft-Orange Non-Medical Disclaimer Strip */}
+              {/* Persistent Soft-Orange Non-Medical Disclaimer Strip (auto-collapses on mobile keyboard focus) */}
               <div
-                className={`shrink-0 bg-[#FFF0E5] border-b border-[#F2D5BE] px-3.5 sm:px-4 py-2 flex items-center justify-between gap-2 font-bold text-[#B84E14] ${
+                className={`${
+                  inputFocused ? 'hidden md:flex' : 'flex'
+                } shrink-0 bg-[#FFF0E5] border-b border-[#F2D5BE] px-3.5 sm:px-4 py-2 items-center justify-between gap-2 font-bold text-[#B84E14] ${
                   elderMode ? 'text-sm' : 'text-xs'
                 }`}
               >
@@ -368,6 +382,8 @@ export default function FloatingPharmacyHelper({
                     type="text"
                     data-testid="floating-helper-input"
                     value={question}
+                    onFocus={() => setInputFocused(true)}
+                    onBlur={() => setInputFocused(false)}
                     onChange={(e) => setQuestion(e.target.value)}
                     placeholder="輸入想查的藥局時間、設施或用品..."
                     className={`flex-1 min-w-0 rounded-xl border-2 border-[#D4C9BD] bg-white focus:border-[#E07A38] focus:outline-none px-3.5 text-[#2B2D42] placeholder:text-[#7A7168] transition-colors ${
