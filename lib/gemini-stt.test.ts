@@ -158,16 +158,16 @@ describe('Simplified GEMINI_API_KEY credential resolution & model routing', () =
     );
   });
 
-  it('auto-detects AQ. keys in GEMINI_API_KEY as vertexai:true primary with standard fallback', () => {
+  it('auto-detects AQ. keys in GEMINI_API_KEY as standard primary with vertexai:true fallback', () => {
     withEnvOverrides(
       { GEMINI_API_KEY: 'AQ.synthetic_vertex_express_test_key_0001' },
       () => {
         const creds = resolveGeminiCredentials();
         assert.equal(creds.length, 2);
         assert.equal(creds[0].source, 'GEMINI_API_KEY');
-        assert.equal(creds[0].vertexai, true);
+        assert.equal(creds[0].vertexai, false);
         assert.equal(creds[1].source, 'GEMINI_API_KEY');
-        assert.equal(creds[1].vertexai, false);
+        assert.equal(creds[1].vertexai, true);
       }
     );
   });

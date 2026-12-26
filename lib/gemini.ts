@@ -62,7 +62,8 @@ export interface GeminiCredentialCandidate {
 
 /**
  * 單一職責：從伺服器端 Secrets 環境變數讀取標準 GEMINI_API_KEY
- * - 若金鑰為 AQ. 開頭（Vertex AI Express Mode），優先以 vertexai: true 模式連線並保留標準模式備援
+ * - AQ.* 金鑰（包含 AI Studio 綁定服務帳戶核發者）優先走標準 Gemini API（vertexai: false），
+ *   避免受組織政策限制的金鑰先打到 Vertex AI 回傳 403，同時保留 vertexai: true 作為備援
  * - 近期驗證失敗（401/403）的候選會暫時後移 2 分鐘，避免重複耗時
  */
 export function resolveGeminiCredentials(): GeminiCredentialCandidate[] {
@@ -71,8 +72,8 @@ export function resolveGeminiCredentials(): GeminiCredentialCandidate[] {
 
   if (isValidApiKeyValue(apiKey)) {
     if (apiKey.startsWith('AQ.')) {
-      list.push({ source: 'GEMINI_API_KEY', apiKey, vertexai: true });
       list.push({ source: 'GEMINI_API_KEY', apiKey, vertexai: false });
+      list.push({ source: 'GEMINI_API_KEY', apiKey, vertexai: true });
     } else {
       list.push({ source: 'GEMINI_API_KEY', apiKey, vertexai: false });
     }
@@ -228,9 +229,8 @@ export function buildTextTargetsForCredential(
 
 /**
  * 具備指數退避重試、金鑰自動備援與官方模型降級的文字／多模態生成函式：
- * - AI Studio 金鑰優先呼叫 gemini-4-hydrogen（ThinkingLevel.LOW），備援 gemini-3.5-flash-lite / gemini-2.5-flash
- * - Vertex AI Express 金鑰（AQ.*）優先呼叫 gemini-2.5-flash / gemini-2.5-flash-lite，避免模型 404
- * - 若某一憑證或端點模式全數 401/403/404，自動繼續嘗試下一個憑證候選
+ * - 預設優先呼叫標準 Gemini API 穩定快速模型 gemini-3.5-flash-lite，備援 gemini-4-hydrogen / gemini-2.5-flash
+ * - 若某一憑證或端點模式全數 401/403/404，自動繼續嘗試下一個憑證候選（例如 Vertex AI Express 備援）
  */
 export async function generateContentWithRetry(
   params: Omit<GenerateContentParameters, 'model'> & {
@@ -245,8 +245,8 @@ export async function generateContentWithRetry(
   }
 
   const {
-    primaryModel = 'gemini-4-hydrogen',
-    fallbackModels = ['gemini-3.5-flash-lite'],
+    primaryModel = 'gemini-3.5-flash-lite',
+    fallbackModels = ['gemini-4-hydrogen'],
     apiVersion,
     config,
     ...rest
