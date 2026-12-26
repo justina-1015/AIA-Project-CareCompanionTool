@@ -163,9 +163,9 @@ describe('好家在！豪門陪病風雲 — 5 位劇本角色與林阿嬤預設
     assert.equal(seed.claimedCoupons[1].status, 'REDEEMED');
   });
 
-  it('positions 安康鄰里社區藥局 (170m) and 仁愛康健社區藥局 (420m) with all 3 non-Rx care offers', () => {
+  it('seeds 17 Taipei partner pharmacies starting with 安康鄰里社區藥局 (170m) and 仁愛康健社區藥局 (420m)', () => {
     const pharmacies = getAllPartnerPharmacies();
-    assert.equal(pharmacies.length, 2);
+    assert.equal(pharmacies.length, 17);
     const [ankang, renai] = pharmacies;
     assert.equal(ankang.name, '安康鄰里社區藥局（大安仁愛店）');
     assert.equal(ankang.offerHeadline, '大字體分藥盒折價 50 元');
