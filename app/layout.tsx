@@ -41,6 +41,11 @@ export default function RootLayout({
   return (
     <html lang="zh-Hant">
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{if(localStorage.getItem('carecompanion_theme_mode')==='dark'){document.documentElement.classList.add('dark-mode');}}catch(e){}})();`,
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

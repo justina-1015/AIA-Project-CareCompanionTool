@@ -323,7 +323,26 @@ export async function createPharmacyAttribution(
     throw new Error('找不到指定的合作藥局');
   }
 
-  const prefix = pharmacyId === 'ph-daan-01' ? 'DAAN' : 'RENA';
+  const prefixMap: Record<string, string> = {
+    'ph-daan-01': 'DAAN',
+    'ph-daan-02': 'RENA',
+    'ph-daan-03': 'DUNN',
+    'ph-daan-04': 'ZHXO',
+    'ph-xinyi-01': 'XINY',
+    'ph-zz-01': 'ZZNM',
+    'ph-zs-01': 'ZSJL',
+    'ph-songshan-01': 'SSMS',
+    'ph-songshan-02': 'SSBD',
+    'ph-neihu-01': 'NHRG',
+    'ph-neihu-02': 'NHDH',
+    'ph-shilin-01': 'SLTM',
+    'ph-beitou-01': 'BTSP',
+    'ph-wanhua-01': 'WHLS',
+    'ph-datong-01': 'DTSL',
+    'ph-nangang-01': 'NGCY',
+    'ph-wenshan-01': 'WSJM',
+  };
+  const prefix = prefixMap[pharmacyId] ?? 'CARE';
   const now = new Date();
   const claimedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + 14 * 86400000).toISOString();

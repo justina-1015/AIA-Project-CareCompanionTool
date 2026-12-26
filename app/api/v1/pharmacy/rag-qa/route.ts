@@ -12,40 +12,47 @@ function buildSuggestedFollowUps(
   audience?: 'FAMILY' | 'PHARMACY_PARTNER'
 ): string[] {
   if (audience === 'PHARMACY_PARTNER') {
-    return [
-      '本店最近有哪些新上架的商品或公告？',
-      '本店營業時間與慢箋預約領藥規則是什麼？',
-      '優惠券 QR Code 與條碼核銷規則有哪些？',
-    ];
+    return ['最新上架商品或公告？', '慢箋代領要帶什麼？'];
   }
 
   if (/(無障礙|親子|輪椅|推車|空間|入口)/.test(question)) {
-    return [
-      '安康藥局營業時間到幾點？慢箋代領要帶什麼？',
-      '最近合作藥局有推薦哪些長者或親子照護用品？',
-      '優惠券 QR Code 或條碼該怎麼出示使用？',
-    ];
+    return ['慢箋代領要帶什麼？', '優惠券怎麼使用？'];
   }
 
   if (/(營業|幾點|慢箋|代領|預約)/.test(question)) {
-    return [
-      '哪家合作藥局有無障礙入口或親子友善空間？',
-      '優惠券 QR Code 或條碼該怎麼出示使用？',
-      '最近有新上架哪些非處方照護用品？',
-    ];
+    return ['哪家有無障礙入口？', '優惠券怎麼使用？'];
   }
 
-  return [
-    '哪家合作藥局有無障礙入口或親子友善空間？',
-    '安康藥局營業時間到幾點？慢箋預約要帶什麼？',
-    '優惠券 QR Code 或條碼該怎麼在門市使用？',
-  ];
+  return ['哪家有無障礙入口？', '慢箋代領要帶什麼？'];
+}
+
+function shortenText(raw: string, maxLen = 48): string {
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const firstSentence = clean.split(/[。！？]/)[0]?.trim();
+  if (firstSentence && firstSentence.length >= 10 && firstSentence.length <= maxLen) {
+    return `${firstSentence}。`;
+  }
+  const cut = clean.slice(0, maxLen).replace(/[，、；：\s]+$/, '');
+  return `${cut}…`;
+}
+
+function formatCompactDocLine(doc: PharmacyKnowledgeDoc): string {
+  const shortStore = doc.pharmacyName.split('（')[0].trim();
+  const newTag = doc.isNewlyUploaded ? '【最新】' : '';
+  const summary = doc.priceOrOfferNote
+    ? shortenText(doc.priceOrOfferNote, 28)
+    : shortenText(doc.content, 44);
+  const detail =
+    doc.priceOrOfferNote && doc.content.length > 0 && !doc.priceOrOfferNote.includes('02-')
+      ? `${summary}（${shortenText(doc.content, 30)}）`
+      : summary;
+  return `• ${newTag}${shortStore}：${detail}`;
 }
 
 /**
- * 即時、零幻覺之知識庫檢索回答引擎（< 20ms 回應）：
- * 直接依據靜態／半靜態藥局知識庫與藥師最新上架條目組織自然易讀的繁體中文答覆，
- * 避免呼叫思考型 LLM 造成 10～30 秒等待，同時確保 100% 精準引用、絕不捏造優惠或服務規則。
+ * 即時、簡潔、零幻覺之知識庫檢索回答引擎（< 20ms 回應）：
+ * 每則回覆最多列出 2 筆精簡重點，避免長篇文字洗版。
  */
 function buildInstantGroundedRagResponse(
   question: string,
@@ -53,9 +60,30 @@ function buildInstantGroundedRagResponse(
   isLikelyMedical: boolean,
   audience?: 'FAMILY' | 'PHARMACY_PARTNER'
 ): RagQaResponse {
+  if (isLikelyMedical) {
+    return {
+      answer:
+        '這題屬於用藥或診斷建議，小幫手無法回答。請直接洽詢主治醫師或現場藥師喔！',
+      citations: [],
+      isMedicalRedirect: true,
+      groundedOnly: true,
+      suggestedFollowUps: buildSuggestedFollowUps(question, audience),
+    };
+  }
+
   const matched = retrieved.filter((r) => r.score >= 2);
-  const selected = (matched.length > 0 ? matched : retrieved).slice(0, 3);
+  const selected = (matched.length > 0 ? matched : retrieved).slice(0, 2);
   const topDocs = selected.map((r) => r.doc);
+
+  if (topDocs.length === 0 || (matched.length === 0 && retrieved[0]?.score === 0)) {
+    return {
+      answer: '目前找不到相關資料，建議直接致電合作藥局向藥師確認。',
+      citations: [],
+      isMedicalRedirect: false,
+      groundedOnly: true,
+      suggestedFollowUps: buildSuggestedFollowUps(question, audience),
+    };
+  }
 
   const citations: RagCitation[] = topDocs.map((doc) => ({
     docId: doc.docId,
@@ -64,55 +92,27 @@ function buildInstantGroundedRagResponse(
     category: doc.category,
     updatedAt: doc.updatedAt,
     isNewlyUploaded: doc.isNewlyUploaded,
-    excerpt:
-      doc.content.length > 90 ? `${doc.content.slice(0, 90)}...` : doc.content,
+    excerpt: shortenText(doc.priceOrOfferNote || doc.content, 36),
   }));
-
-  if (isLikelyMedical) {
-    return {
-      answer:
-        '您好！本小幫手僅提供「非醫療諮詢」之合作藥局營業時間、慢箋預約流程、無障礙／親子設施與合法非處方照護用品說明，無法提供停藥、劑量調整或臨床診斷建議。用藥調整請務必以主治醫師指示或現場執業藥師面對面諮詢為準喔！',
-      citations: citations.slice(0, 2),
-      isMedicalRedirect: true,
-      groundedOnly: true,
-      suggestedFollowUps: buildSuggestedFollowUps(question, audience),
-    };
-  }
-
-  if (topDocs.length === 0 || (matched.length === 0 && retrieved[0]?.score === 0)) {
-    return {
-      answer:
-        '目前合作藥局知識庫尚未收錄此項資訊，為避免提供不準確的服務或優惠內容，建議您直接致電合作藥局門市向藥師確認喔！',
-      citations: [],
-      isMedicalRedirect: false,
-      groundedOnly: true,
-      suggestedFollowUps: buildSuggestedFollowUps(question, audience),
-    };
-  }
 
   const isFacilityQuery = /(無障礙|輪椅|斜坡|親子|尿布台|推車|空間|入口|設施)/.test(
     question
   );
   const isNewItemQuery = /(最新|新上架|新品|新活動|剛剛|公告)/.test(question);
 
-  let intro = '為您從合作藥局知識庫快速查到以下資訊（非醫療諮詢）：';
+  let intro = `查到 ${topDocs.length} 筆重點：`;
   if (isFacilityQuery) {
-    intro = '以下為合作藥局的無障礙與親子友善空間整理（非醫療諮詢）：';
+    intro = '有無障礙／親子友善的門市：';
   } else if (isNewItemQuery) {
-    const hasNew = topDocs.some((d) => d.isNewlyUploaded);
-    intro = hasNew
-      ? '以下為合作藥局最新上架與生效中的服務／用品資訊（非醫療諮詢）：'
-      : '目前知識庫中生效的相關藥局服務與用品如下（非醫療諮詢）：';
+    intro = topDocs.some((d) => d.isNewlyUploaded)
+      ? '最新上架資訊：'
+      : '目前相關服務與優惠：';
   }
 
-  const lines = topDocs.map((doc) => {
-    const newTag = doc.isNewlyUploaded ? '【最新上架】' : '';
-    const offer = doc.priceOrOfferNote ? `（${doc.priceOrOfferNote}）` : '';
-    return `• ${newTag}${doc.pharmacyName}${offer}\n  ${doc.content}`;
-  });
+  const lines = topDocs.map(formatCompactDocLine);
 
   return {
-    answer: `${intro}\n\n${lines.join('\n\n')}`,
+    answer: `${intro}\n${lines.join('\n')}`,
     citations,
     isMedicalRedirect: false,
     groundedOnly: true,

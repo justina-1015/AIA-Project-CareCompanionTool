@@ -9,12 +9,14 @@ import {
   Loader2,
   MapPin,
   MessageSquare,
+  Moon,
   Plus,
   RefreshCw,
   ScanLine,
   ShieldCheck,
   SlidersHorizontal,
   Store,
+  Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -42,6 +44,8 @@ interface PharmacyPartnerPortalProps {
   activePersona: TestPersona;
   claimedCoupons: ClaimedAttribution[];
   elderMode: boolean;
+  themeMode?: 'light' | 'dark';
+  onToggleThemeMode?: () => void;
   onCouponRedeemed: (attribution: ClaimedAttribution) => void;
   onOpenPersonaSheet: () => void;
   onOpenSettingsSheet: () => void;
@@ -107,6 +111,16 @@ const STORE_FALLBACK_NAME: Record<string, string> = {
   'ph-xinyi-01': '松德安心藥局（信義松德店）',
   'ph-zz-01': '南門仁和健保藥局（中正紀念堂店）',
   'ph-zs-01': '松江好鄰居藥局（中山南京店）',
+  'ph-songshan-01': '民生幸福社區藥局（松山民生店）',
+  'ph-songshan-02': '八德康平健保藥局（松山饒河店）',
+  'ph-neihu-01': '瑞光樂活社區藥局（內湖港墘店）',
+  'ph-neihu-02': '東湖安心健保藥局（內湖康寧店）',
+  'ph-shilin-01': '天母和風社區藥局（士林忠誠店）',
+  'ph-beitou-01': '石牌仁心健保藥局（北投榮總店）',
+  'ph-wanhua-01': '龍山護康社區藥局（萬華廣州店）',
+  'ph-datong-01': '雙連日安健保藥局（大同民生店）',
+  'ph-nangang-01': '南港春陽社區藥局（南港軟體店）',
+  'ph-wenshan-01': '景美家安健保藥局（文山景中店）',
 };
 
 export default function PharmacyPartnerPortal({
@@ -114,6 +128,8 @@ export default function PharmacyPartnerPortal({
   activePersona,
   claimedCoupons,
   elderMode,
+  themeMode = 'light',
+  onToggleThemeMode,
   onCouponRedeemed,
   onOpenPersonaSheet,
   onOpenSettingsSheet,
@@ -393,6 +409,22 @@ export default function PharmacyPartnerPortal({
                   {personaDisplayName}
                 </span>
               </button>
+
+              {onToggleThemeMode && (
+                <button
+                  type="button"
+                  onClick={onToggleThemeMode}
+                  aria-label={themeMode === 'dark' ? '切換為明亮模式' : '切換為深色模式'}
+                  title={themeMode === 'dark' ? '切換為明亮模式' : '切換為深色模式'}
+                  className="h-11 w-11 rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] text-[#2B2D42] flex items-center justify-center hover:bg-[#FFFBF7] active:scale-95 transition-all shrink-0"
+                >
+                  {themeMode === 'dark' ? (
+                    <Sun className="h-5 w-5 text-[#F6A468]" aria-hidden="true" />
+                  ) : (
+                    <Moon className="h-5 w-5 text-[#6B7280]" aria-hidden="true" />
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"

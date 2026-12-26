@@ -1,16 +1,22 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Eye, EyeOff, Loader2, LogIn, ShieldCheck, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, Loader2, LogIn, Moon, ShieldCheck, Sun, UserPlus } from 'lucide-react';
 import { AccessibleAlert, AccessibleButton } from './ui/AccessiblePrimitives';
 import type { CloudFamilyBundle } from '@/lib/health-db';
 import type { FamilyMemberRole } from '@/lib/health-auth';
 
 interface CloudAuthGateProps {
+  themeMode?: 'light' | 'dark';
+  onToggleThemeMode?: () => void;
   onAuthenticated: (bundle: CloudFamilyBundle) => void;
 }
 
-export default function CloudAuthGate({ onAuthenticated }: CloudAuthGateProps) {
+export default function CloudAuthGate({
+  themeMode = 'light',
+  onToggleThemeMode,
+  onAuthenticated,
+}: CloudAuthGateProps) {
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [registerMode, setRegisterMode] = useState<'create' | 'join'>('create');
   const [email, setEmail] = useState('');
@@ -113,6 +119,21 @@ export default function CloudAuthGate({ onAuthenticated }: CloudAuthGateProps) {
 
   return (
     <div className="fixed inset-0 h-[100dvh] w-full overflow-y-auto bg-[#F5EDE4] flex items-center justify-center px-4 py-8">
+      {onToggleThemeMode && (
+        <button
+          type="button"
+          onClick={onToggleThemeMode}
+          aria-label={themeMode === 'dark' ? '切換為明亮模式' : '切換為深色模式'}
+          title={themeMode === 'dark' ? '切換為明亮模式' : '切換為深色模式'}
+          className="fixed top-4 right-4 z-50 h-11 w-11 rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] text-[#2B2D42] shadow-sm flex items-center justify-center hover:bg-[#FFFBF7] active:scale-95 transition-all"
+        >
+          {themeMode === 'dark' ? (
+            <Sun className="h-5 w-5 text-[#F6A468]" aria-hidden="true" />
+          ) : (
+            <Moon className="h-5 w-5 text-[#6B7280]" aria-hidden="true" />
+          )}
+        </button>
+      )}
       <div className="w-full max-w-[420px] rounded-3xl border border-[#EFE6DD] bg-[#FFFBF7] shadow-[0_20px_56px_rgba(43,45,66,0.12)] p-6 sm:p-7 space-y-5">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center space-y-2.5">

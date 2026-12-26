@@ -33,17 +33,17 @@ interface PharmacyRagQaPanelProps {
 }
 
 const DEFAULT_FAMILY_PROMPTS = [
-  '安康藥局的營業時間與慢箋家屬代領需要帶什麼？',
-  '哪間合作藥局有輪椅無障礙斜坡或親子尿布台？',
-  '最近有哪些新上架的非處方照護用品或優惠規則？',
-  '領取的 QR Code 優惠券有效期限多久？怎麼使用？',
+  '安康藥局幾點營業？慢箋代領帶什麼？',
+  '哪家有無障礙斜坡或親子空間？',
+  '最近有哪些照護用品優惠？',
+  '優惠券怎麼在門市使用？',
 ];
 
 const DEFAULT_PARTNER_PROMPTS = [
-  '請查詢目前藥局最新上架的服務或非處方用品資訊',
-  '家屬代領慢箋需要攜帶哪些證件與預約時間規定？',
-  '優惠碼掃描核銷有哪些使用規範與效期限制？',
-  '請問高血壓處方藥可以自己減半吃嗎？',
+  '最新上架的商品或公告？',
+  '慢箋代領證件與預約規則？',
+  '優惠碼掃碼核銷規範？',
+  '血壓藥可以自己減半吃嗎？',
 ];
 
 export default function PharmacyRagQaPanel({
@@ -241,65 +241,48 @@ export default function PharmacyRagQaPanel({
                   </p>
 
                   {m.isMedicalRedirect && (
-                    <AccessibleAlert
-                      tone="honey"
-                      icon={<ShieldAlert className="h-4 w-4 text-[#E07A38]" />}
-                      title="非醫療諮詢範圍提醒"
-                    >
-                      本問答僅提供藥局營業服務、非處方照護用品與系統操作說明；若涉及診斷、處方藥劑量調整或身體不適，請務必諮詢主治醫師或現場執業藥師。
-                    </AccessibleAlert>
+                    <p className="rounded-lg bg-[#FFF4EC] border border-[#F6D5BE] px-2.5 py-1.5 text-xs font-bold text-[#B84E14] flex items-center gap-1.5">
+                      <ShieldAlert className="h-3.5 w-3.5 text-[#E07A38] shrink-0" />
+                      <span>已轉介：請洽醫師或門市藥師</span>
+                    </p>
                   )}
 
-                  {/* Grounded Citations */}
+                  {/* Compact Source Pills */}
                   {m.role === 'assistant' &&
                     m.citations &&
                     m.citations.length > 0 && (
-                      <div className="border-t border-[#E6DDD3] pt-3 space-y-2">
-                        <p className="text-xs font-bold text-[#1F7A6F] flex items-center gap-1.5">
-                          <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                          <span>本次回答引用之知識庫來源：</span>
-                        </p>
-                        <ul className="space-y-2">
-                          {m.citations.map((cite) => (
-                            <li
-                              key={cite.docId}
-                              className="rounded-xl bg-[#F3EFEA] border border-[#E2D9CF] px-3.5 py-2.5 text-xs space-y-1"
-                            >
-                              <p className="font-bold text-[#2B2D42] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <span>{cite.title}</span>
-                                {cite.isNewlyUploaded && (
-                                  <span className="text-[#E07A38] font-bold">
-                                    · 最新上架引用
-                                  </span>
-                                )}
-                              </p>
-                              <p className="text-[#5B6874] leading-relaxed">
-                                {cite.pharmacyName} — {cite.excerpt}
-                              </p>
-                            </li>
-                          ))}
-                        </ul>
+                      <div className="border-t border-[#E6DDD3] pt-2 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-[#1F7A6F] inline-flex items-center gap-1">
+                          <BookOpen className="h-3 w-3 shrink-0" />
+                          <span>來源：</span>
+                        </span>
+                        {m.citations.map((cite) => (
+                          <span
+                            key={cite.docId}
+                            className="rounded-lg bg-[#F3EFEA] border border-[#E2D9CF] px-2 py-0.5 text-[11px] font-semibold text-[#5B6874]"
+                          >
+                            {cite.pharmacyName.split('（')[0]}
+                            {cite.isNewlyUploaded ? ' · 新' : ''}
+                          </span>
+                        ))}
                       </div>
                     )}
 
-                  {/* Follow-up Suggestions */}
+                  {/* Compact Follow-up Chips */}
                   {m.role === 'assistant' &&
                     m.suggestedFollowUps &&
                     m.suggestedFollowUps.length > 0 && (
-                      <div className="pt-1 flex flex-col gap-2">
-                        {m.suggestedFollowUps.map((fq) => (
+                      <div className="pt-1 flex flex-wrap gap-1.5">
+                        {m.suggestedFollowUps.slice(0, 2).map((fq) => (
                           <button
                             key={fq}
                             type="button"
                             disabled={loading}
                             onClick={() => void submitQuestion(fq)}
-                            className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left rounded-xl border border-[#D8CEC2] bg-white hover:border-[#E07A38] hover:bg-[#FFF4EC] px-3 py-2 text-xs sm:text-sm font-bold text-[#2B2D42] transition-colors"
+                            className="min-h-[36px] inline-flex items-center gap-1 rounded-full border border-[#D8CEC2] bg-white hover:border-[#E07A38] hover:bg-[#FFF4EC] px-3 py-1 text-xs font-bold text-[#2B2D42] transition-colors"
                           >
-                            <span className="inline-flex items-start gap-1.5 min-w-0">
-                              <Sparkles className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#2A9D8F]" />
-                              <span className="break-words">{fq}</span>
-                            </span>
-                            <ChevronRight className="h-4 w-4 text-[#E07A38] shrink-0" />
+                            <Sparkles className="h-3 w-3 shrink-0 text-[#2A9D8F]" />
+                            <span>{fq}</span>
                           </button>
                         ))}
                       </div>

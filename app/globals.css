@@ -125,3 +125,224 @@ html.elder-mode {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* =========================================================================
+   Dark Mode ("深色模式" — Warm Charcoal Theme, WCAG AA+ contrast)
+   Triggered by html.dark-mode (persisted in localStorage)
+   ========================================================================= */
+html.dark-mode,
+html.dark-mode body {
+  background-color: #12141a !important;
+  color: #edf0f7 !important;
+  color-scheme: dark;
+}
+
+/* Surfaces & Backgrounds */
+html.dark-mode .bg-\[\#F5EDE4\],
+html.dark-mode .bg-\[\#F3EFEA\],
+html.dark-mode .bg-\[\#ECE0D3\],
+html.dark-mode .bg-\[\#FAF7F2\] {
+  background-color: #181b24 !important;
+}
+
+html.dark-mode .bg-\[\#FFFBF7\],
+html.dark-mode .bg-\[\#FFFEFC\] {
+  background-color: #14171f !important;
+}
+
+html.dark-mode .bg-\[\#FFFFFF\],
+html.dark-mode .bg-white,
+html.dark-mode .bg-\[\#FFFFFF\]\/95,
+html.dark-mode .bg-\[\#FFFFFF\]\/90 {
+  background-color: #1e222d !important;
+}
+
+/* Soft tinted surfaces */
+html.dark-mode .bg-\[\#FFF4EC\],
+html.dark-mode .bg-\[\#FFF0E5\],
+html.dark-mode .bg-\[\#FFEAD9\],
+html.dark-mode .bg-\[\#FFE8D6\],
+html.dark-mode .bg-\[\#FFF8F2\],
+html.dark-mode .bg-\[\#FBF1EB\] {
+  background-color: #2f2119 !important;
+}
+
+html.dark-mode .bg-\[\#EBF8F6\],
+html.dark-mode .bg-\[\#DDF2EE\] {
+  background-color: #162e2c !important;
+}
+
+html.dark-mode .bg-\[\#EDF3F7\] {
+  background-color: #1b2733 !important;
+}
+
+html.dark-mode .bg-\[\#FDF2F2\] {
+  background-color: #321d20 !important;
+}
+
+html.dark-mode .bg-\[\#FFF9EB\],
+html.dark-mode .bg-\[\#FBF5E4\] {
+  background-color: #2e2616 !important;
+}
+
+html.dark-mode .bg-\[\#F9FAFB\],
+html.dark-mode .bg-\[\#E5E7EB\] {
+  background-color: #252a36 !important;
+}
+
+html.dark-mode .hover\:bg-\[\#FFFBF7\]:hover,
+html.dark-mode .hover\:bg-\[\#F5EDE4\]:hover,
+html.dark-mode .hover\:bg-\[\#ECE0D3\]:hover {
+  background-color: #282d3b !important;
+}
+
+html.dark-mode .hover\:bg-\[\#FFF4EC\]:hover,
+html.dark-mode .hover\:bg-\[\#FFEAD9\]:hover,
+html.dark-mode .hover\:bg-\[\#FFE8D6\]:hover {
+  background-color: #3a271c !important;
+}
+
+html.dark-mode .hover\:bg-\[\#DDF2EE\]:hover {
+  background-color: #1d3c39 !important;
+}
+
+/* Text colors */
+html.dark-mode .text-\[\#2B2D42\],
+html.dark-mode .text-\[\#24313C\],
+html.dark-mode .text-\[\#2B4354\],
+html.dark-mode .text-\[\#3C4A56\],
+html.dark-mode .text-\[\#4B5563\] {
+  color: #edf0f7 !important;
+}
+
+html.dark-mode .text-\[\#6B7280\],
+html.dark-mode .text-\[\#5B6874\],
+html.dark-mode .text-\[\#6A7682\],
+html.dark-mode .text-\[\#7A7168\] {
+  color: #a8b1c2 !important;
+}
+
+html.dark-mode .text-\[\#9CA3AF\] {
+  color: #8b95a7 !important;
+}
+
+html.dark-mode .text-\[\#1F7A6F\],
+html.dark-mode .text-\[\#155E55\] {
+  color: #5cd6c8 !important;
+}
+
+html.dark-mode .text-\[\#C05621\],
+html.dark-mode .text-\[\#B84E14\],
+html.dark-mode .text-\[\#B5653B\],
+html.dark-mode .text-\[\#6E391E\],
+html.dark-mode .text-\[\#8C4E2B\] {
+  color: #f6a468 !important;
+}
+
+html.dark-mode .text-\[\#8A6520\],
+html.dark-mode .text-\[\#5E4314\],
+html.dark-mode .text-\[\#9C5B12\] {
+  color: #f2c975 !important;
+}
+
+html.dark-mode .text-\[\#C53030\],
+html.dark-mode .text-\[\#7A2828\] {
+  color: #f58e8e !important;
+}
+
+html.dark-mode .text-\[\#4A6B82\] {
+  color: #96bdd9 !important;
+}
+
+html.dark-mode .text-\[\#2563EB\] {
+  color: #7cb3ff !important;
+}
+
+/* Borders & Dividers */
+html.dark-mode .border-\[\#EFE6DD\],
+html.dark-mode .border-\[\#E6DFD3\],
+html.dark-mode .border-\[\#E6DDD3\],
+html.dark-mode .border-\[\#E2D9CF\],
+html.dark-mode .border-\[\#DFD6CC\],
+html.dark-mode .border-\[\#D9D0C3\],
+html.dark-mode .border-\[\#D8CEC2\],
+html.dark-mode .border-\[\#D4C9BD\],
+html.dark-mode .border-\[\#F5EDE4\],
+html.dark-mode .divide-\[\#EFE6DD\] > :not(:last-child) {
+  border-color: #2f3545 !important;
+}
+
+html.dark-mode .border-\[\#F6D5BE\],
+html.dark-mode .border-\[\#F2D5BE\],
+html.dark-mode .border-\[\#F4C29F\],
+html.dark-mode .border-\[\#F3B994\],
+html.dark-mode .border-\[\#F4B183\] {
+  border-color: #5b3b24 !important;
+}
+
+html.dark-mode .border-\[\#BBE5DF\] {
+  border-color: #255752 !important;
+}
+
+html.dark-mode .border-\[\#C9D8E3\] {
+  border-color: #2d465a !important;
+}
+
+html.dark-mode .border-\[\#F5C6C6\],
+html.dark-mode .border-\[\#E7BEBE\] {
+  border-color: #633036 !important;
+}
+
+html.dark-mode .border-\[\#E5D3A3\],
+html.dark-mode .border-\[\#F2DFB3\] {
+  border-color: #5a4822 !important;
+}
+
+/* Form elements */
+html.dark-mode input,
+html.dark-mode textarea,
+html.dark-mode select {
+  background-color: #161922;
+  color: #edf0f7;
+  border-color: #383f52;
+}
+
+html.dark-mode input::placeholder,
+html.dark-mode textarea::placeholder {
+  color: #7d8699;
+}
+
+/* Keep solid brand buttons crisp */
+html.dark-mode .bg-\[\#E07A38\] {
+  background-color: #d96f2c !important;
+  color: #ffffff !important;
+}
+html.dark-mode .bg-\[\#2A9D8F\] {
+  background-color: #248a7e !important;
+  color: #ffffff !important;
+}
+
+/* Keep bottom navigation distinct in dark mode */
+html.dark-mode nav[aria-label="主要功能導覽列"] {
+  background-color: #0e1015 !important;
+  border-top-color: #262b38 !important;
+}
+
+/* Gently dim OpenStreetMap tiles in dark mode so map isn't blinding */
+html.dark-mode .leaflet-tile-pane {
+  filter: brightness(0.8) contrast(1.06) saturate(0.85);
+}
+
+html.dark-mode .leaflet-container {
+  background: #1a1e26 !important;
+}
+
+html.dark-mode .leaflet-control-attribution {
+  background: rgba(20, 23, 31, 0.85) !important;
+  color: #a8b1c2 !important;
+}
+
+html.dark-mode .leaflet-control-attribution a {
+  color: #5cd6c8 !important;
+}
+
