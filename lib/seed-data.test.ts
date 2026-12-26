@@ -80,9 +80,17 @@ describe('好家在！豪門陪病風雲 — 5 位劇本角色與林阿嬤預設
     );
   });
 
-  it('seeds 3 visits (today Cardio with 林志豪 + future Ortho with 林雅婷 + published past Cardio with 林雅婷)', () => {
+  it('seeds baseline visits plus 5 demo visits around 2027-01-06', () => {
     const seed = createSeedData();
-    assert.equal(seed.visits.length, 3);
+    assert.equal(seed.visits.length, 8);
+
+    const demoCardio = seed.visits.find(
+      (v) => v.visitId === 'visit-demo-20270106-cardio'
+    );
+    assert.ok(demoCardio);
+    assert.equal(demoCardio.scheduledDate, '2027-01-06');
+    assert.equal(demoCardio.status, 'READY_FOR_VISIT');
+    assert.equal(demoCardio.doctorQuestions.length, 3);
 
     const todayVisit = seed.visits.find((v) => v.visitId === 'visit-grandma-next');
     assert.ok(todayVisit);
@@ -99,16 +107,16 @@ describe('好家在！豪門陪病風雲 — 5 位劇本角色與林阿嬤預設
     assert.equal(futureVisit.department, '骨科');
     assert.equal(futureVisit.assignedCompanionName, '林雅婷');
 
-    const past = seed.visits.find((v) => v.status === 'COMPLETED');
+    const past = seed.visits.find((v) => v.visitId === 'visit-grandma-past');
     assert.ok(past);
     assert.equal(past.assignedCompanionName, '林雅婷');
     assert.equal(past.postVisitSummary?.publishStatus, 'PUBLISHED');
   });
 
-  it('seeds 2 chronic prescriptions (BP 28d x 3 + Bone 28d x 2) covering completed, available, and scheduled states', () => {
+  it('seeds 3 chronic prescriptions (BP 28d x 3 + Bone 28d x 2 + Demo lipid 28d x 3)', () => {
     const seed = createSeedData();
     const today = getTodayDateStr();
-    assert.equal(seed.prescriptions.length, 2);
+    assert.equal(seed.prescriptions.length, 3);
 
     const [bpRx, boneRx] = seed.prescriptions;
     assert.equal(bpRx.daysSupplyPerRefill, 28);
@@ -131,9 +139,9 @@ describe('好家在！豪門陪病風雲 — 5 位劇本角色與林阿嬤預設
     assert.equal(getRefillPeriodVisualState(boneRx.refills[1], today), 'available');
   });
 
-  it('seeds 3 daily observations, 4 family notifications (3 unread), and 1 active + 1 historical redeemed voucher', () => {
+  it('seeds 7 daily observations, 7 family notifications (5 unread), and 1 active + 1 historical redeemed voucher', () => {
     const seed = createSeedData();
-    assert.equal(seed.observations.length, 3);
+    assert.equal(seed.observations.length, 7);
     assert.equal(seed.observations[0].authorName, '林阿嬤');
     assert.equal(seed.observations[0].inputType, 'VOICE_STT');
     assert.match(seed.observations[0].content, /146\/85/);
@@ -142,8 +150,8 @@ describe('好家在！豪門陪病風雲 — 5 位劇本角色與林阿嬤預設
     assert.equal(seed.observations[2].authorName, '林志豪');
     assert.match(seed.observations[2].content, /分藥盒/);
 
-    assert.equal(seed.notifications.length, 4);
-    assert.equal(seed.notifications.filter((n) => !n.read).length, 3);
+    assert.equal(seed.notifications.length, 7);
+    assert.equal(seed.notifications.filter((n) => !n.read).length, 5);
 
     assert.equal(seed.claimedCoupons.length, 2);
     assert.equal(seed.claimedCoupons[0].ownerUserId, 'cg-yating');
