@@ -595,7 +595,7 @@ export default function PrescriptionsTab({
                                                 p
                                               )
                                             }
-                                            className="rounded-lg bg-[#EBF8F6] hover:bg-[#DDF2EE] text-[#1F7A6F] px-3 min-h-[40px] text-xs font-bold shrink-0 whitespace-nowrap transition-colors"
+                                            className="rounded-xl bg-[#EBF8F6] hover:bg-[#DDF2EE] text-[#1F7A6F] px-3.5 min-h-[44px] text-xs font-bold shrink-0 whitespace-nowrap transition-all active:scale-[0.98]"
                                           >
                                             {isBound ? '已設定' : '設為此藥局'}
                                           </button>

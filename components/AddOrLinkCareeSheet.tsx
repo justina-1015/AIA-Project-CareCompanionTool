@@ -491,7 +491,7 @@ export default function AddOrLinkCareeSheet({
                   setConfirmDifferentPerson(false);
                   setCreateError(null);
                 }}
-                className={`min-h-[42px] rounded-xl text-xs font-bold transition-colors px-1 ${
+                className={`min-h-[44px] rounded-xl text-xs font-bold transition-all active:scale-[0.98] px-1 ${
                   selectedCategory === 'SELF'
                     ? 'bg-[#FFFEFC] text-[#2B4354] shadow-sm'
                     : 'text-[#5B6874]'
@@ -511,7 +511,7 @@ export default function AddOrLinkCareeSheet({
                   setConfirmDifferentPerson(false);
                   setCreateError(null);
                 }}
-                className={`min-h-[42px] rounded-xl text-xs font-bold transition-colors px-1 ${
+                className={`min-h-[44px] rounded-xl text-xs font-bold transition-all active:scale-[0.98] px-1 ${
                   selectedCategory === 'ADULT'
                     ? 'bg-[#FFFEFC] text-[#24313C] shadow-sm'
                     : 'text-[#5B6874]'
@@ -531,7 +531,7 @@ export default function AddOrLinkCareeSheet({
                   setConfirmDifferentPerson(false);
                   setCreateError(null);
                 }}
-                className={`min-h-[42px] rounded-xl text-xs font-bold transition-colors px-1 ${
+                className={`min-h-[44px] rounded-xl text-xs font-bold transition-all active:scale-[0.98] px-1 ${
                   selectedCategory === 'CHILD'
                     ? 'bg-[#FFFEFC] text-[#24313C] shadow-sm'
                     : 'text-[#5B6874]'
@@ -754,7 +754,7 @@ export default function AddOrLinkCareeSheet({
                             setInlineLinkError(null);
                           }}
                           placeholder="請輸入家庭照護邀請碼"
-                          className="flex-1 min-w-0 rounded-xl border border-[#D9C48E] bg-[#FFFEFC] px-3 min-h-[42px] font-mono text-xs font-bold uppercase text-[#24313C]"
+                          className="flex-1 min-w-0 rounded-xl border border-[#D9C48E] bg-[#FFFEFC] px-3 min-h-[44px] font-mono text-xs font-bold uppercase text-[#24313C]"
                         />
                         <button
                           type="button"
@@ -765,7 +765,7 @@ export default function AddOrLinkCareeSheet({
                               true
                             )
                           }
-                          className="rounded-xl bg-[#4A6B82] hover:bg-[#3A566A] text-white px-3.5 min-h-[42px] text-xs font-bold whitespace-nowrap shrink-0"
+                          className="rounded-xl bg-[#4A6B82] hover:bg-[#3A566A] text-white px-3.5 min-h-[44px] text-xs font-bold whitespace-nowrap shrink-0 transition-all active:scale-[0.98]"
                         >
                           立即串連
                         </button>

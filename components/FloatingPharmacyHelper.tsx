@@ -291,7 +291,7 @@ export default function FloatingPharmacyHelper({
                                 type="button"
                                 disabled={loading}
                                 onClick={() => void submitQuestion(fq)}
-                                className="min-h-[36px] inline-flex items-center gap-1 rounded-full bg-white border border-[#D8CEC2] hover:border-[#E07A38] hover:bg-[#FFF4EC] px-3 py-1 text-xs font-bold text-[#2B2D42] transition-colors"
+                                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full bg-white border border-[#D8CEC2] hover:border-[#E07A38] hover:bg-[#FFF4EC] px-3.5 py-1.5 text-xs font-bold text-[#2B2D42] transition-all active:scale-[0.98]"
                               >
                                 <Sparkles className="h-3 w-3 shrink-0 text-[#2A9D8F]" />
                                 <span>{fq}</span>

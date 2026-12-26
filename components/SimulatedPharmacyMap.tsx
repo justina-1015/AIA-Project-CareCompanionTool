@@ -108,7 +108,7 @@ export default function SimulatedPharmacyMap({
             data-testid="pharmacy-view-map-btn"
             aria-pressed={viewMode === 'map'}
             onClick={() => setViewMode('map')}
-            className={`min-h-[38px] px-3 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] px-3.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap ${
               viewMode === 'map'
                 ? 'bg-[#FFFFFF] text-[#1F7A6F] shadow-xs'
                 : 'text-[#6B7280] hover:text-[#2B2D42]'
@@ -122,7 +122,7 @@ export default function SimulatedPharmacyMap({
             data-testid="pharmacy-view-list-btn"
             aria-pressed={viewMode === 'list'}
             onClick={() => setViewMode('list')}
-            className={`min-h-[38px] px-3 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] px-3.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap ${
               viewMode === 'list'
                 ? 'bg-[#FFFFFF] text-[#1F7A6F] shadow-xs'
                 : 'text-[#6B7280] hover:text-[#2B2D42]'
@@ -161,7 +161,7 @@ export default function SimulatedPharmacyMap({
                 href={googleMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#1F7A6F] hover:text-[#2B2D42] whitespace-nowrap shrink-0 min-h-[28px]"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1F7A6F] hover:text-[#2B2D42] whitespace-nowrap shrink-0 min-h-[44px] transition-all active:scale-[0.98]"
               >
                 <span>在 Google 地圖開啟導航</span>
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" />

@@ -108,7 +108,7 @@ export default function CareeManagementSheet({
             <button
               type="button"
               onClick={() => void handleCopyCode()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#4A6B82] hover:bg-[#3A566A] text-white px-3 min-h-[38px] text-xs font-bold shrink-0 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#4A6B82] hover:bg-[#3A566A] text-white px-3.5 min-h-[44px] text-xs font-bold shrink-0 transition-all active:scale-[0.98]"
             >
               {copied ? (
                 <>

@@ -926,12 +926,12 @@ export default function HomeHubTab({
                               .join('、')}`
                           : ''
                       }`}
-                      className={`relative min-w-0 overflow-hidden min-h-[52px] rounded-lg border px-0.5 py-1 flex flex-col justify-between items-stretch transition-all active:scale-[0.97] ${
+                      className={`relative min-w-0 overflow-hidden min-h-[52px] rounded-xl border px-0.5 py-1 flex flex-col justify-between items-stretch transition-all active:scale-[0.97] ${
                         isSelected
                           ? 'border-[#E07A38] bg-[#FFF4EC] ring-1.5 ring-[#E07A38]/40'
                           : cell.inCurrentMonth
                             ? 'border-[#EFE6DD] bg-[#FFFFFF] hover:bg-[#FFFBF7]'
-                            : 'border-transparent bg-[#FFFBF7]/60 text-[#9CA3AF]'
+                            : 'border-transparent bg-[#FFFBF7]/60 text-[#7A7168]'
                       }`}
                     >
                       <div className="flex items-center justify-between w-full leading-none px-0.5">
@@ -941,13 +941,13 @@ export default function HomeHubTab({
                               ? 'text-[#E07A38]'
                               : cell.inCurrentMonth
                                 ? 'text-[#2B2D42]'
-                                : 'text-[#9CA3AF]'
+                                : 'text-[#7A7168]'
                           }`}
                         >
                           {cell.dayNumber}
                         </span>
                         {isToday && (
-                          <span className="text-[9px] font-extrabold text-[#E07A38] shrink-0">
+                          <span className="text-[10px] font-extrabold text-[#E07A38] shrink-0">
                             今
                           </span>
                         )}

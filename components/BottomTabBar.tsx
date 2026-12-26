@@ -77,7 +77,7 @@ export default function BottomTabBar({
                 badge > 0 ? `${item.label}（${badge} 則未讀提醒）` : item.label
               }
               onClick={() => onSelectTab(item.id)}
-              className={`relative min-w-0 min-h-[56px] md:min-h-[62px] py-1.5 px-1 sm:px-3 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#F4A261] ${
+              className={`relative min-w-0 min-h-[56px] md:min-h-[62px] py-1.5 px-1 sm:px-3 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#F4A261] ${
                 isActive
                   ? 'bg-[#3B3E58] text-white font-extrabold ring-1 ring-[#F4A261]/35'
                   : 'text-[#D6D9E4] hover:bg-white/10 hover:text-white font-semibold'
@@ -102,7 +102,7 @@ export default function BottomTabBar({
                   <span
                     aria-hidden="true"
                     data-testid={`tab-badge-${item.id}`}
-                    className="absolute -top-1.5 -right-3 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E07A38] text-white text-[11px] font-mono font-bold flex items-center justify-center border border-[#2B2D42]"
+                    className="absolute -top-1.5 -right-3 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E07A38] text-white text-[11px] font-mono font-bold tabular-nums flex items-center justify-center border border-[#2B2D42]"
                   >
                     {badge > 9 ? '9+' : badge}
                   </span>

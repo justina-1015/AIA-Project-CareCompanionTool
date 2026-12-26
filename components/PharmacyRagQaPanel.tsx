@@ -116,7 +116,7 @@ export default function PharmacyRagQaPanel({
   return (
     <section
       data-testid="pharmacy-rag-qa-panel"
-      className="rounded-3xl border-2 border-[#2A9D8F]/40 bg-white shadow-lg overflow-hidden"
+      className="rounded-2xl border border-[#2A9D8F]/35 bg-white shadow-sm overflow-hidden"
     >
       {/* Saturated Solid Teal Header */}
       <div className="bg-[#2A9D8F] px-4 sm:px-5 py-4 flex items-center justify-between gap-3 flex-wrap">
@@ -279,7 +279,7 @@ export default function PharmacyRagQaPanel({
                             type="button"
                             disabled={loading}
                             onClick={() => void submitQuestion(fq)}
-                            className="min-h-[36px] inline-flex items-center gap-1 rounded-full border border-[#D8CEC2] bg-white hover:border-[#E07A38] hover:bg-[#FFF4EC] px-3 py-1 text-xs font-bold text-[#2B2D42] transition-colors"
+                            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-full border border-[#D8CEC2] bg-white hover:border-[#E07A38] hover:bg-[#FFF4EC] px-3.5 py-1.5 text-xs font-bold text-[#2B2D42] transition-all active:scale-[0.98]"
                           >
                             <Sparkles className="h-3 w-3 shrink-0 text-[#2A9D8F]" />
                             <span>{fq}</span>

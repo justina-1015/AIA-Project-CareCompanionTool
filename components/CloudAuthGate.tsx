@@ -245,7 +245,7 @@ export default function CloudAuthGate({
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? '隱藏密碼' : '顯示密碼'}
-                  className="absolute right-1 h-10 w-10 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#2B2D42]"
+                  className="absolute right-1 h-11 w-11 flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#2B2D42] transition-all active:scale-[0.96]"
                 >
                   {showPassword ? (
                     <EyeOff className="h-4 w-4" />
@@ -276,7 +276,7 @@ export default function CloudAuthGate({
               <button
                 type="button"
                 onClick={() => setRegisterMode('create')}
-                className={`min-h-[42px] rounded-xl border text-xs font-bold px-2 ${
+                className={`min-h-[44px] rounded-xl border text-xs font-bold px-2 transition-all active:scale-[0.98] ${
                   registerMode === 'create'
                     ? 'border-[#2A9D8F] bg-[#EBF8F6] text-[#1F7A6F]'
                     : 'border-[#EFE6DD] bg-[#FFFFFF] text-[#6B7280]'
@@ -287,7 +287,7 @@ export default function CloudAuthGate({
               <button
                 type="button"
                 onClick={() => setRegisterMode('join')}
-                className={`min-h-[42px] rounded-xl border text-xs font-bold px-2 ${
+                className={`min-h-[44px] rounded-xl border text-xs font-bold px-2 transition-all active:scale-[0.98] ${
                   registerMode === 'join'
                     ? 'border-[#2A9D8F] bg-[#EBF8F6] text-[#1F7A6F]'
                     : 'border-[#EFE6DD] bg-[#FFFFFF] text-[#6B7280]'

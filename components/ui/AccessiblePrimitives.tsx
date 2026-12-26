@@ -34,7 +34,7 @@ export function AccessibleButton({
   > = {
     blue: 'bg-[#2A9D8F] text-white hover:bg-[#21867A] active:bg-[#1B7066] shadow-sm',
     orange:
-      'bg-[#E07A38] text-white hover:bg-[#C9682A] active:bg-[#B55920] shadow-[0_3px_10px_rgba(224,122,56,0.25)]',
+      'bg-[#E07A38] text-white hover:bg-[#C9682A] active:bg-[#B55920] shadow-sm',
     secondary:
       'bg-[#F5EDE4] text-[#2B2D42] hover:bg-[#ECE0D3] active:bg-[#E2D3C3]',
     honey:
@@ -47,7 +47,7 @@ export function AccessibleButton({
     <button
       {...props}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-2xl font-semibold transition-all duration-150 whitespace-normal break-words text-center max-w-full select-none touch-manipulation [-webkit-tap-highlight-color:transparent]',
+        'inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-all duration-150 whitespace-normal break-words text-center max-w-full select-none touch-manipulation [-webkit-tap-highlight-color:transparent]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E07A38] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF7]',
         'disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98]',
         elderMode
@@ -84,7 +84,7 @@ export function AccessibleCard({
   return (
     <section
       className={cn(
-        'min-w-0 max-w-full break-words rounded-2xl border p-4 sm:p-5 shadow-[0_2px_10px_rgba(43,45,66,0.04)]',
+        'min-w-0 max-w-full break-words rounded-2xl border p-4 sm:p-5 shadow-sm',
         toneStyles[tone],
         className
       )}
@@ -202,7 +202,7 @@ export function AccessibleBottomSheet({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="absolute inset-0 z-50 flex items-end md:items-center justify-center bg-[#2B2D42]/45 backdrop-blur-[2px] p-0 md:p-6"
+          className="absolute inset-0 z-50 flex items-end md:items-center justify-center bg-[#2B2D42]/40 backdrop-blur-[3px] p-0 md:p-6"
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -214,8 +214,8 @@ export function AccessibleBottomSheet({
             initial={{ y: 36, opacity: 0.9 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 36, opacity: 0 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full md:max-w-2xl rounded-t-3xl md:rounded-3xl bg-[#FFFFFF] border-t md:border border-[#EFE6DD] flex flex-col max-h-[88%] overflow-hidden shadow-2xl"
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full md:max-w-2xl rounded-t-3xl md:rounded-2xl bg-[#FFFFFF] border-t md:border border-[#EFE6DD] flex flex-col max-h-[88%] overflow-hidden shadow-xl"
           >
             <div className="pt-3.5 pb-4 px-4 sm:px-5 md:px-6 border-b border-[#EFE6DD] shrink-0">
               <div className="w-10 h-1.5 bg-[#E2D6CA] rounded-full mx-auto mb-3 sm:hidden" />
