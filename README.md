@@ -8,10 +8,10 @@
   <strong>全齡家庭陪診與用藥領藥協作服務 — 讓輪班陪診不漏接、慢箋領藥不撲空。</strong>
 </p>
 
-打造台灣跨代家庭的「**日常觀察 → 診前提問 → 紀錄看診結果 → 一鍵分享家屬 → 慢箋領藥提醒**」一站式協作平台，並透過嚴格的零病史隱私防火牆，合規串聯社區健保藥局 B2B2C 服務。
+打造台灣跨代家庭的「**日常觀察 → 診前提問 → 3 步驟紀錄看診結果 → 一鍵分享家屬 → 慢箋領藥提醒**」一站式協作平台，並透過嚴格的零病史隱私防火牆，合規串聯台北市 12 行政區共 **17 家**社區健保藥局 B2B2C 服務。
 
-- **線上展示（Cloudflare Workers）**：https://care-companion-tool.wangyuxiu233.workers.dev/
-- **產品規格文件**：[`PRD.md`](./PRD.md)（線上端點：`/api/docs/prd`）｜[`WBS.md`](./WBS.md)
+- **線上正式版（Cloudflare Workers + 雙隔離 D1）**：https://care-companion-tool.wangyuxiu233.workers.dev/
+- **產品規格文件**：[`PRD.md`](./PRD.md)（v1.5｜線上端點：`/api/docs/prd`）｜[`WBS.md`](./WBS.md)（v1.4）
 
 ---
 
@@ -19,26 +19,30 @@
 
 ### 👨‍👩‍👧‍👦 家庭照護端（Consumer Portal）
 - **國台語極速語音轉寫**：支援台灣國語、台語與國台語夾雜口述，透過 Gemini 輕量模型與 `opencc-js` 轉寫為 100% 台灣繁體中文，免除長輩打字門檻。
-- **未看診期間狀態整理**：彙整家人共同紀錄，透過 AI 一鍵整理就診前期間變化摘要（`/api/v1/records/period-summary`）。
-- **單頁看診與 AI 整理**：陪診前可依觀察紀錄與過敏資訊生成並微調醫師提問清單；陪診錄音或文字一鍵整理為結構化摘要並自動換算回診相對日期；覆核發布後自動寫入家人動態並鎖定禁止取消此診。
-- **健保慢箋 OCR ＋ 防重複領藥鎖**：拍照 OCR 解析處方箋，自動推算健保「提前 10 天」領藥區間與三次期程，內建 `409 Conflict` 防重複領藥機制，避免兩位家人重複跑藥局。
-- **自述病史本人雙向確認**：家屬代編成年人病史或過敏史時先存為草稿，須經就醫本人確認無誤後才正式生效。
-- **全齡無障礙設計**：支援 360px 窄螢幕與一鍵「高齡大字模式（Elder Mode）」，自動切換單欄排版並加大觸控熱區（≥ 44px）。
+- **未看診期間狀態整理**：彙整家人共同紀錄，透過 AI 一鍵整理「看診前重點整理」摘要（`/api/v1/records/period-summary`）。
+- **3 步驟看診紀錄與分享（`VisitsTab`）**：頂部進度條引導 `1 錄音／輸入` → `2 確認重點` → `3 分享家人`，整合語音錄音、文字補充與 AI 整理按鈕；支援自動換算回診相對日期、17 個常用科別下拉選單（保留自行輸入）、以及覆核發布後鎖定誤按取消。
+- **刪除看診紀錄（含防誤刪確認彈窗）**：看診內頁 `⋯` 選單、首頁「後續門診與歷史紀錄」清單與月曆日期彈窗皆可刪除看診紀錄（未完成顯示「取消此診」、已完成或含摘要顯示「刪除看診紀錄」並彈出二次確認），同時自動清理失效通知與回診關聯。
+- **健保慢箋 OCR ＋ 防重複領藥鎖**：拍照 OCR 解析處方箋，自動推算健保「提前 10 天」領藥區間與三次期程，內建 `expectedVersion` 樂觀鎖防重複領藥。
+- **自述病史本人雙向確認**：家屬代編成年人病史或過敏史時先存為草稿（精簡表單介面），須經就醫本人確認無誤後才正式生效。
+- **真實互動地圖與 17 家合作藥局**：整合 **Leaflet + OpenStreetMap** 真實地圖（免 API Key），涵蓋台北市全部 12 行政區共 **17 家**藥局與 **17 張獨立壓縮照片**（`71.2–152.4 KB`）；支援 Haversine 距離排序、選取態標籤防重疊、固定高度捲動列表與 Google 地圖導航。
+- **全齡無障礙 ＋ 深色／明亮模式**：支援 360px 窄螢幕、一鍵「**高齡大字模式（Elder Mode）**」（觸控熱區 ≥ 44px），以及「**深色／明亮模式（Dark / Bright Mode）**」（暖炭深色主題、防閃白腳本、裝置 `localStorage` 記憶，家庭端／藥局端／設定頁／登入頁皆可切換）。
 
 ### 🏥 合作藥局端（B2B Partner Portal）
-- **QR Code／條碼優惠券核銷與漏斗**：藥師現場掃碼或輸入序號完成核銷（阻擋跨店代碼），即時追蹤去識別化「曝光 → 領券 → 到店核銷」轉換率。
-- **門市知識庫合規管理**：管理營業時間、無障礙／親子設施與非處方日常照護用品優惠，上架時自動攔截處方藥促銷違規詞。
-- **Grounded-Only 藥局 RAG 問答**：僅依據門市已上架資料作答並附引用來源，遇醫療診斷、停藥或調藥提問立即觸發安全轉介（非醫療諮詢）。
+- **QR Code／條碼優惠券核銷與漏斗**：藥師現場掃碼或輸入序號完成核銷（核銷成功自動清空輸入框、`HTTP 409` 阻擋跨店與重複核銷），即時追蹤去識別化「曝光 → 領券 → 到店核銷」轉換率。
+- **門市知識庫合規管理**：管理營業時間、無障礙／親子設施與非處方日常照護用品優惠（`COMMERCE_DB` 預設 **46 筆**），上架時自動攔截處方藥促銷違規詞。
+- **Grounded-Only 精簡即時問答**：即時檢索知識庫（`< 20ms`），每次最多回覆 **2 筆精簡重點**、保留完整電話不截斷、以精簡來源小標籤取代冗長摘要，遇醫療診斷或停藥提問以單句安全轉介。
 
 ---
 
-## 🛡️ AI 安全護欄與法遵設計
+## 🛡️ AI 安全護欄、認證與法遵設計
 
 | 防護機制 | 實作說明 |
 | --- | --- |
+| **密碼登入與雙重資料隔離** | Cloudflare 正式版全面啟用 `CloudAuthGate` 登入閘門（PBKDF2-SHA256 100,000 次＋SHA-256 HttpOnly Cookie Session）；健康資料與商業資料實體隔離於兩座 D1 資料庫，藥師存取家庭 API 強制回傳 `HTTP 403`。 |
 | **隱私防火牆（HTTP 400）** | `GET /api/v1/ads/pharmacies` 僅接受 `district`、`ageGroup`、`gender` 去識別化白名單；若夾帶病史、過敏或處方藥名直接回傳 `400` 拒絕服務，符合《個資法》與《藥事法》。 |
 | **語音防幻覺（HTTP 422）** | 音訊過短或遇靜音、雜音、無清晰人聲時回傳 `[NO_SPEECH]` 與 `422` 提示重錄，絕不憑空編造症狀或血壓數值。 |
-| **人工覆核與紀錄鎖定** | AI 診後摘要預設為待覆核草稿，經家屬確認發布後即鎖定禁止取消此診。 |
+| **人工覆核與防誤刪機制** | AI 診後摘要預設為待覆核草稿，發布後鎖定禁止誤按「取消此診」；刪除已完成紀錄須經明確的「刪除看診紀錄」紅色確認彈窗。 |
+| **優惠券通知去代碼** | 領取與重複領取提示不顯示優惠代碼，QR Code／條碼與序號僅於「已存優惠券」券面呈現，可用券自動排於已使用券之前。 |
 | **伺服器端金鑰保護與降級** | `GEMINI_API_KEY` 嚴格隔離於伺服器端環境變數／Workers Secret，內建 `gemini-3.5-flash-lite` 優先多模型降級、標準／Vertex 端點備援與 15 秒單次逾時保護（STT）。 |
 | **PRD 單一來源打包** | `/api/docs/prd` 透過 Vite `?raw`（Next.js webpack `asset/source`）直接打包根目錄 `PRD.md`，相容無檔案系統的 Cloudflare Workers 環境。 |
 
@@ -46,15 +50,17 @@
 
 ## 🛠️ 技術架構（Tech Stack）
 
-- **前端框架**：Next.js 15（App Router）、React 19、TypeScript、Tailwind CSS v4、`motion`、`lucide-react`
+- **前端框架**：Next.js 15（App Router）、React 19、TypeScript 5.9、Tailwind CSS v4、`motion`、`lucide-react`
+- **地圖與視覺化**：`leaflet` + OpenStreetMap、`qrcode.react`（優惠券 QR Code）
 - **AI 與語言處理**：`@google/genai`（Google Gemini API，預設 `gemini-3.5-flash-lite`）、`opencc-js`（簡轉繁台灣用語）
-- **實用套件**：`qrcode.react`（優惠券 QR Code）
-- **狀態與持久化**：版本化 `localStorage`（`carecompanion_app_state_v14`）＋ 離線操作暫存佇列
+- **資料庫與持久化**：
+  - **`cloudflare-deploy` 分支**：雙實體隔離 **Cloudflare D1**（`care-companion-health-db` 儲存帳號／Session／`family_states` 樂觀鎖雲端同步；`care-companion-commerce-db` 儲存 17 家藥局／優惠券歸因／46 筆知識庫）＋ 裝置偏好 `localStorage`（`carecompanion_theme_mode`）
+  - **`main` 分支（Google AI Studio 相容版）**：版本化 `localStorage`（`carecompanion_app_state_v14`）＋ 離線暫存佇列＋記憶體版 17 家藥局與 23 筆預設優惠券／漏斗數據
 - **部署架構（雙分支）**：
-  - `main`：Next.js Standalone（`server.js`），支援 **Google AI Studio** 雙向同步與 **Cloud Run／Node.js** 部署
-  - `cloudflare-deploy`：透過 [`vinext`](https://github.com/cloudflare/vinext) 與 `@cloudflare/vite-plugin`／`cf` 部署至 **Cloudflare Workers**（已啟用 Logs／Traces／Issues 觀測與靜態圖片壓縮）
+  - `main`：Next.js Standalone（`server.js`），支援 **Google AI Studio** 與 **Cloud Run／Node.js** 部署
+  - `cloudflare-deploy`：透過 [`vinext`](https://github.com/cloudflare/vinext) 與 `@cloudflare/vite-plugin`／`cf` 部署至 **Cloudflare Workers**（已啟用 Logs／Traces／Issues 觀測與壓縮圖檔）
 
-> **注意**：`cloudflare-deploy` 分支包含 `package.json` 的 `"type": "module"` 與 vinext／Cloudflare 套件，**請勿將 `cloudflare-deploy` 反向合併回 `main`**，以免影響 `main` 分支的 CommonJS `server.js`。
+> **注意**：`cloudflare-deploy` 分支包含 `package.json` 的 `"type": "module"`、`cloudflare:workers` D1 綁定與登入閘門，**請勿將 `cloudflare-deploy` 反向合併回 `main`**，以免影響 Google AI Studio 與 CommonJS `server.js`；共用 UI 與資料皆採單檔同步並通過洩漏與型別檢查。
 
 ---
 
@@ -63,31 +69,42 @@
 ```text
 ├── app/
 │   ├── api/
-│   │   ├── docs/prd/                  # PRD.md 單一來源下載端點（相容 Workers）
+│   │   ├── docs/prd/                   # PRD.md 單一來源下載端點（相容 Workers）
 │   │   └── v1/
-│   │       ├── ads/                   # 藥局白名單查詢、領券歸因與 QR Code 核銷
-│   │       ├── audio/transcribe/      # 國台語語音轉寫 (STT) 與防幻覺攔截
-│   │       ├── pharmacy/              # Grounded-Only 藥局 RAG 問答與知識庫管理
-│   │       ├── prescriptions/ocr/     # 慢箋處方拍照 OCR 解析
-│   │       ├── records/period-summary/# 未看診期間家人紀錄 AI 整理
-│   │       └── visits/                # 診前提問生成微調、診後摘要與回診日換算
-│   ├── globals.css                    # 全站配色與無障礙樣式
-│   ├── layout.tsx                     # 全站 Metadata、字型與 Viewport 設定
-│   └── page.tsx                       # 主應用程式入口
-├── components/                        # 家庭端、B2B 藥局端、模擬地圖、高齡大字元件
-├── hooks/                             # 共用 React Hooks
+│   │       ├── ads/                    # 藥局白名單查詢、領券歸因與 QR Code 核銷（409 防重）
+│   │       ├── audio/transcribe/       # 國台語語音轉寫 (STT) 與防幻覺攔截
+│   │       ├── auth/                   # [Workers] 註冊 / 登入 / 登出 / 身分查詢
+│   │       ├── family/state/           # [Workers] 家庭狀態樂觀鎖讀寫（藥師 403 隔離）
+│   │       ├── pharmacy/               # Grounded-Only 精簡 RAG 問答與知識庫 CRUD
+│   │       ├── prescriptions/ocr/      # 慢箋處方拍照 OCR 解析
+│   │       ├── records/period-summary/ # 未看診期間家人紀錄 AI 整理
+│   │       └── visits/                 # 診前提問生成微調、診後摘要與回診日換算
+│   ├── globals.css                     # 暖色無障礙配色、深色主題（html.dark-mode）與 Leaflet 修正
+│   ├── layout.tsx                      # 全站 Metadata、字型與防閃白主題腳本
+│   └── page.tsx                        # 主應用程式入口
+├── components/
+│   ├── CareCompanionApp.tsx            # 主應用容器、分組設定與看診刪除／取消協調
+│   ├── CloudAuthGate.tsx / CloudAccountSheet.tsx  # [Workers] 密碼登入閘門與帳號管理
+│   ├── HomeHubTab.tsx                  # 首頁月曆、焦點看診卡、刪除入口與慢箋三分格
+│   ├── VisitsTab.tsx                   # 3 步驟紀錄看診結果與分享流程、刪除／取消選單
+│   ├── RealPharmacyLeafletMap.tsx / SimulatedPharmacyMap.tsx # 真實地圖與可捲動列表
+│   ├── PharmacyPartnerPortal.tsx       # B2B 藥局核銷、知識庫與轉換漏斗後台
+│   ├── PharmacyRagQaPanel.tsx / FloatingPharmacyHelper.tsx   # 精簡即時藥局問答元件
+│   └── ...                             # 其他表單、彈窗、優惠券與無障礙元件
 ├── lib/
-│   ├── gemini.ts                      # Gemini 多模型降級、端點備援與逾時控制
-│   ├── nhi-calculator.ts              # 健保慢箋提前 10 天領藥區間演算法
-│   ├── pharmacy-commerce-db.ts        # 去識別化合作藥局與優惠碼核銷示範資料層
-│   ├── pharmacy-rag-db.ts             # 藥局服務知識庫與合規檢索層
-│   ├── storage.ts                     # 本機持久化（v14）與離線佇列管理
-│   ├── seed-data.ts                   # 精簡家庭與醫療預設測試資料
-│   └── test-personas.ts               # 5 組測試角色權限設定（4 位家庭端＋1 位藥師）
-├── public/images/                     # App Icon 與已最佳化之社區藥局情境圖檔
-├── types/raw.d.ts                     # Markdown ?raw 匯入型別宣告
-├── PRD.md / WBS.md                    # 產品需求規格與工作分解結構文件
-└── server.js                          # Node / Cloud Run Standalone 啟動器
+│   ├── calendar-utils.ts               # 17 家藥局 WGS84 座標、Haversine 距離與月曆規則
+│   ├── gemini.ts                       # Gemini 多模型降級、端點備援與逾時控制
+│   ├── health-auth.ts / health-db.ts   # [Workers] PBKDF2 驗證、Session 與健康 D1 操作層
+│   ├── nhi-calculator.ts               # 健保慢箋提前 10 天領藥區間演算法
+│   ├── pharmacy-commerce-db.ts         # 合作藥局與優惠券核銷（Workers: D1 / main: 記憶體 17 家）
+│   ├── pharmacy-rag-db.ts              # 藥局服務知識庫與合規檢索層
+│   ├── seed-data.ts                    # 預設家庭資料（含 2027/01/06 Demo 期間排程與慢箋）
+│   ├── storage.ts                      # 本機持久化（v14）與離線佇列管理
+│   └── test-personas.ts                # 5 組角色權限設定（4 位家庭端＋1 位藥師）
+├── migrations/ & migrations-health/    # [Workers] 雙 D1 資料庫結構與 17 家藥局種子 SQL
+├── public/images/                      # App Icon 與 17 張已壓縮台北市社區藥局情境圖檔
+├── PRD.md / WBS.md                     # 產品需求規格書（v1.5）與工作分解結構（v1.4）
+└── server.js                           # Node / Cloud Run Standalone 啟動器
 ```
 
 ---
@@ -95,34 +112,24 @@
 ## 🚀 本機啟動指南（Quick Start）
 
 ### 1. 環境需求
-- Node.js 20+
+- Node.js 20+（Cloudflare `cf` CLI 需 Node.js 22.18+）
 - 一組有效的 [Google Gemini API Key](https://aistudio.google.com/apikey)
 
-### 2. 安裝相依套件
+### 2. 安裝相依套件與設定環境變數
 ```bash
 npm install
-```
-
-### 3. 設定環境變數
-複製 `.env.example` 並命名為 `.env.local`：
-```bash
 cp .env.example .env.local
 ```
-在 `.env.local` 中填入你的 Gemini API Key：
+在 `.env.local` 中填入您的金鑰：
 ```env
 GEMINI_API_KEY="你的_GEMINI_API_KEY"
 ```
 
-### 4. 啟動開發伺服器
-```bash
-npm run dev
-```
-開啟瀏覽器前往 `http://localhost:3000` 即可開始體驗。
-
-### 其他常用指令
+### 3. 啟動與常用指令
 
 **Next.js（`main` 分支）**
 ```bash
+npm run dev          # 啟動開發伺服器 (http://localhost:3000)
 npm run build        # 建置正式環境版本
 npm run start        # 以 Standalone 模式啟動伺服器 (node server.js)
 npm run lint         # 執行 ESLint 程式碼檢查
@@ -141,19 +148,20 @@ npx wrangler secret put GEMINI_API_KEY --name care-companion-tool
 
 ---
 
-## 🧪 內建角色切換測試（Demo Sandbox）
+## 🧪 預設角色與 Demo 測試資料
 
-畫面右上角／選單內建測試角色切換器，無須註冊即可一鍵體驗不同權限視角：
-
-- **家庭照護端（4 位林家成員）**：
-  - **角色 01｜林雅婷（42）**：主照顧者｜大女兒 — 統籌林阿嬤健康檔案、查看 AI 看診摘要、慢箋進度與已領優惠券（`CARE-DAAN-8821`）
-  - **角色 02｜林志豪（38）**：共同照顧者｜二兒子 — 本次陪診人、過敏警示與陪診錄音
-  - **角色 03｜陳美玲（36）**：共同照顧者｜二媳婦 — 慢箋拍照 OCR、已完成領藥紀錄與日常關懷紀錄
-  - **角色 04｜林阿嬤（71）**：就醫本人｜長輩協作 — 預設開啟「高齡大字模式」、國台語語音紀錄與自述病史本人確認
+- **家庭照護端（4 位林家成員，共用家庭群組）**：
+  - **林雅婷（主照顧者｜大女兒）**：統籌林阿嬤健康檔案、檢視摘要、慢箋進度與已領優惠券（`CARE-DAAN-8821`）
+  - **林志豪（共同照顧者｜二兒子）**：本次陪診人、過敏警示與陪診錄音
+  - **陳美玲（共同照顧者｜二媳婦）**：慢箋拍照 OCR、已完成領藥紀錄與日常關懷紀錄
+  - **林阿嬤（就醫本人｜長輩協作）**：高齡大字模式、國台語語音紀錄與自述病史本人確認
 - **合作藥局端（1 位 B2B 藥師）**：
-  - **角色 05｜秀秀藥師（42）**：安康鄰里社區藥局（大安仁愛店）— 體驗 QR Code 優惠券核銷（`CARE-DAAN-8821`）、拒絕跨店代碼、去識別化轉換漏斗與門市知識庫合規管理
-
-> 亦可使用「新增使用者」自行建立測試帳號，驗證建立本人與未成年兒童檔案的雙向確認與法定代理人同意流程。
+  - **秀秀藥師**：綁定安康鄰里社區藥局（大安仁愛店），可核銷優惠券、阻擋跨店代碼、檢視漏斗與管理知識庫（存取家庭健康 API 回傳 `HTTP 403`）
+- **2027/01/06 Demo 期間資料**（Cloudflare D1 與 `seed-data.ts` 同步內建）：
+  - 涵蓋 `2027-01-04`（仁愛家醫科，綠燈已發布）、`2027-01-06`（台大心臟內科黃燈＋榮總復健科紅燈，支援同日多診切換）、`2027-01-07`（國泰眼科）、`2027-01-11`（國泰新陳代謝科），並附血脂控制慢箋與 4 則日常觀察紀錄。
+- **使用小提示**：
+  - **Cloudflare 正式版**：所有帳號切換須登出後重新輸入密碼驗證（基於安全考量，文件不記載任何密碼或個人 Email）。
+  - **Google AI Studio（`main`）**：支援角色切換器；拉取新版後若看到舊快取，請至右上角**設定 → 還原預設資料**載入最新 Demo 資料。
 
 ---
 
@@ -163,4 +171,4 @@ npx wrangler secret put GEMINI_API_KEY --name care-companion-tool
 
 ---
 
-*註：目前合作藥局知識庫與優惠碼核銷採用記憶體內示範資料（`pharmacy-rag-db.ts`、`pharmacy-commerce-db.ts`），於無伺服器環境重啟後會重置；正式營運時建議改接持久資料庫（例如 Cloudflare D1 或 KV）。*
+*註：Cloudflare 正式版（`cloudflare-deploy`）使用雙實體隔離 Cloudflare D1 持久化儲存；`main` 分支則保留 `localStorage` 與記憶體示範資料層，以維持 Google AI Studio 零設定預覽相容性。*

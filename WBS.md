@@ -1,6 +1,6 @@
 # 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
-- **文件版本**：v1.3（對齊雙隔離 D1 資料庫、密碼登入閘門、深色／明亮模式、17 間合作藥局、3 步驟看診紀錄介面與精簡小幫手回覆）
+- **文件版本**：v1.4（新增刪除看診紀錄與防誤刪確認彈窗，對齊 `main` 17 家藥局漏斗與 23 筆預設優惠券）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
 - **技術棧**：Next.js 15（App Router / Standalone）、React 19、TypeScript 5.9、Tailwind CSS v4、Motion、Leaflet + OpenStreetMap、`@google/genai`（預設 `gemini-3.5-flash-lite`）、`opencc-js`、Lucide Icons、`qrcode.react`；Cloudflare Workers 分支採用 `vinext`、`@vinext/cloudflare`、`@cloudflare/vite-plugin`、`cf` 與雙隔離 **Cloudflare D1** 資料庫
 - **盤點日期**：2026-12-26
@@ -48,7 +48,7 @@
 │   ├── 5.2 診前準備（5 題引導、行前清單、AI 生成／對話微調提問、跳過機制）
 │   ├── 5.3 看診當日模式（提問勾選、過敏紅框警示、現場錄音與單據上傳）
 │   ├── 5.4 記錄看診結果與分享（3 步驟引導介面：錄音／輸入 → 確認重點 → 分享家人）
-│   └── 5.5 門診建立與取消規則（診後摘要完成／發布即鎖定不可取消）
+│   └── 5.5 門診建立、取消鎖定與刪除看診紀錄（內頁 ⋯／首頁清單／月曆彈窗＋防誤刪確認）
 ├── 6.0 家人動態與通知中心
 │   ├── 6.1 跨角色家庭協作事件稽核軌跡與未讀計數
 │   └── 6.2 通知深層導航（一鍵跳轉目標被照護者、分頁、診次與子頁籤）
@@ -90,7 +90,7 @@
 | **5.2** | 診前準備與跳過流程邏輯 | 5 題引導、行前清單、AI 生成提問（預設 `gemini-3.5-flash-lite`）與對話微調；支援 `preVisitSkipped=true` 跳過機制 | `components/VisitsTab.tsx`<br>`app/api/v1/visits/questions/generate/route.ts`<br>`app/api/v1/visits/questions/refine/route.ts` | 跳過診前準備進入看診當日不重複跳警告 |
 | **5.3** | 看診當日陪診工作區 | 顯示定稿提問勾選清單、過敏紅框警示、自述病史速查、現場陪診錄音與單據上傳 | `components/VisitsTab.tsx` | 陪診人於診間可單手勾選並即時錄音留存 |
 | **5.4** | 記錄看診結果與分享（3 步驟引導介面） | `VisitsTab` 頂部新增 `1 錄音／輸入` → `2 確認重點` → `3 分享家人` 進度條；整合錄音、文字與 AI 整理按鈕於步驟 1；空白狀態精簡提示、完成後提供「`修改重點`」；步驟 3 動態切換分享引導文案 | `components/VisitsTab.tsx`<br>`app/api/v1/visits/summary/convert/route.ts` | 三步驟視覺引導清楚，產出待覆核草稿並發布同步家人動態 |
-| **5.5** | 門診新建（科別下拉＋自訂）與取消鎖定 | 新增看診提供 17 個常用科別下拉選單＋「其他（自行輸入）」欄位；「文字補充或醫師交代」採灰色範例 placeholder；進入 `COMPLETED` 或 `PUBLISHED` 後全面鎖定禁止取消 | `components/AddVisitScheduleModal.tsx`<br>`components/VisitsTab.tsx` | 可選常見科別或自訂輸入；已完成／發布診次不可取消 |
+| **5.5** | 門診新建、取消鎖定與刪除看診紀錄 | 新增看診提供 17 個常用科別下拉選單＋「其他（自行輸入）」；已完成／已發布診次鎖定「`取消此診`」；另於 `VisitsTab` `⋯` 選單、`HomeHubTab` 清單與月曆彈窗提供「`刪除看診紀錄`」紅色確認彈窗，刪除後同步清除 `linkedNextVisitId` 與失效通知 | `components/AddVisitScheduleModal.tsx`<br>`components/VisitsTab.tsx`<br>`components/HomeHubTab.tsx`<br>`components/CareCompanionApp.tsx` | 確認彈窗明確區分取消／刪除警示，刪除後即時同步 D1 並留存家人動態 |
 | **6.1** | 家人動態與未讀徽章 | 記錄家庭協作事件（病史確認、看診提醒、摘要發布、領藥核銷、檔案串連等），支援篩選與已讀 | `components/FamilyActivityTab.tsx` | 每次異動即時寫入並更新未讀徽章數 |
 | **6.2** | 通知深層導航 | 點擊任一通知自動切換對應被照護者、分頁、特定診次與子頁籤 | `components/FamilyActivityTab.tsx`<br>`components/CareCompanionApp.tsx` | 點擊通知精準直達目標畫面 |
 | **7.1** | 藥局與優惠雙頁籤架構 | 頂部雙頁籤區分「鄰近健保藥局」與「已存優惠券」，全站領取優惠券統一收斂顯示 | `components/PrescriptionsTab.tsx`<br>`components/SavedVouchersTabView.tsx` | 領券後統一收存於「已存優惠券」 |
