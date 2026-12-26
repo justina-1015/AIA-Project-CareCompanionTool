@@ -7,11 +7,13 @@ import {
   normalizePeriodSummaryPayload,
 } from './period-summary';
 import { createSeedData } from './seed-data';
+import { addDays, getTodayDateStr } from './nhi-calculator';
 
 describe('Between-visit period summary helpers', () => {
   it('uses latest completed visit date to today when historical visit exists', () => {
     const seed = createSeedData();
-    const today = '2026-12-12';
+    const today = getTodayDateStr();
+    const expectedStart = addDays(today, -28);
     const windowInfo = computeBetweenVisitWindow(
       seed.visits,
       'caree-grandma',
@@ -19,9 +21,12 @@ describe('Between-visit period summary helpers', () => {
     );
 
     assert.equal(windowInfo.hasCompletedVisit, true);
-    assert.equal(windowInfo.periodStart, '2026-11-14');
-    assert.equal(windowInfo.periodEnd, '2026-12-12');
-    assert.equal(windowInfo.headerRangeLabel, '2026/11/14 至今');
+    assert.equal(windowInfo.periodStart, expectedStart);
+    assert.equal(windowInfo.periodEnd, today);
+    assert.equal(
+      windowInfo.headerRangeLabel,
+      `${expectedStart.replaceAll('-', '/')} 至今`
+    );
   });
 
   it('falls back to last 30 days when no completed visit exists', () => {
@@ -34,11 +39,12 @@ describe('Between-visit period summary helpers', () => {
 
   it('filters observations strictly within [periodStart, periodEnd] in chronological order', () => {
     const seed = createSeedData();
+    const today = getTodayDateStr();
     const filtered = filterRecordsInPeriod(
       seed.observations,
       'caree-grandma',
-      '2026-11-14',
-      '2026-12-12'
+      addDays(today, -28),
+      today
     );
     assert.equal(filtered.length, 3);
     assert.equal(filtered[0].authorName, '林志豪');
