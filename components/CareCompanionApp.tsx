@@ -56,7 +56,10 @@ import {
   getTodayDateStr,
   reconcileCareeSeniorStatus,
 } from '@/lib/nhi-calculator';
-import { canCancelVisit } from '@/lib/calendar-utils';
+import {
+  canCancelVisit,
+  parseYearMonth,
+} from '@/lib/calendar-utils';
 import { countUnreadFamilyNotifications } from '@/lib/home-utils';
 import type {
   AppTab,
@@ -123,6 +126,14 @@ export default function CareCompanionApp() {
   const [prescriptionsSubTab, setPrescriptionsSubTab] =
     useState<PrescriptionsSubTab>('pharmacies');
   const [homeAddVisitDate, setHomeAddVisitDate] = useState<string | null>(null);
+  const [homeCalendarExpanded, setHomeCalendarExpanded] = useState(false);
+  const [homeCalendarMonthCursor, setHomeCalendarMonthCursor] = useState<{
+    year: number;
+    month: number;
+  } | null>(null);
+  const [homeCalendarPickedDate, setHomeCalendarPickedDate] = useState<
+    string | null
+  >(null);
   const [knowledgeRevision, setKnowledgeRevision] = useState(0);
   const [selfReportedEditorCareeId, setSelfReportedEditorCareeId] = useState<
     string | null
@@ -1308,6 +1319,9 @@ export default function CareCompanionApp() {
 
   const handleCreateVisit = (visit: VisitSchedule) => {
     setVisits((prev) => [visit, ...prev]);
+    // Immediately focus the Home calendar on the newly added visit's month & date
+    setHomeCalendarPickedDate(visit.scheduledDate);
+    setHomeCalendarMonthCursor(parseYearMonth(visit.scheduledDate));
     const target = carees.find((c) => c.careeId === visit.careeId);
     setNotifications((prev) => [
       {
@@ -1602,6 +1616,9 @@ export default function CareCompanionApp() {
     setSimulatedWeakNet(false);
     setSimulatedToday(getTodayDateStr());
     setElderMode(false);
+    setHomeCalendarExpanded(false);
+    setHomeCalendarMonthCursor(null);
+    setHomeCalendarPickedDate(null);
     setActivePersonaId(TEST_PERSONAS[0].personaId);
     setCurrentUserId(TEST_PERSONAS[0].linkedUserId);
     handleNavigateTab('home');
@@ -2156,6 +2173,12 @@ export default function CareCompanionApp() {
                           setHomeAddVisitDate(dateStr)
                         }
                         onDeleteVisit={handleDeleteVisit}
+                        calendarExpanded={homeCalendarExpanded}
+                        onChangeCalendarExpanded={setHomeCalendarExpanded}
+                        calendarMonthCursor={homeCalendarMonthCursor}
+                        onChangeCalendarMonthCursor={setHomeCalendarMonthCursor}
+                        calendarPickedDate={homeCalendarPickedDate}
+                        onChangeCalendarPickedDate={setHomeCalendarPickedDate}
                         onAddPrescription={(rx) =>
                           setPrescriptions((prev) => [rx, ...prev])
                         }

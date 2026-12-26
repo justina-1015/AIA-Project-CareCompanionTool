@@ -73,6 +73,14 @@ interface HomeHubTabProps {
   onOpenVisit: (careeId: string, visitId: string) => void;
   onOpenAddVisit: (dateStr: string) => void;
   onDeleteVisit?: (visitId: string) => void;
+  calendarExpanded?: boolean;
+  onChangeCalendarExpanded?: (expanded: boolean) => void;
+  calendarMonthCursor?: { year: number; month: number } | null;
+  onChangeCalendarMonthCursor?: (
+    cursor: { year: number; month: number } | null
+  ) => void;
+  calendarPickedDate?: string | null;
+  onChangeCalendarPickedDate?: (dateStr: string | null) => void;
   onAddPrescription: (rx: Prescription) => void;
   onOpenSelfReportedEditor: (careeId: string) => void;
   onSelfConfirmAction: (
@@ -130,6 +138,12 @@ export default function HomeHubTab({
   onOpenVisit,
   onOpenAddVisit,
   onDeleteVisit,
+  calendarExpanded: controlledCalendarExpanded,
+  onChangeCalendarExpanded,
+  calendarMonthCursor: controlledMonthCursor,
+  onChangeCalendarMonthCursor,
+  calendarPickedDate: controlledPickedDate,
+  onChangeCalendarPickedDate,
   onAddPrescription,
   onOpenSelfReportedEditor,
   onSelfConfirmAction,
@@ -146,20 +160,41 @@ export default function HomeHubTab({
     message: string;
   } | null>(null);
 
-  // Phase 2 UX: Calendar collapsed by default to keep Home airy and direct-action focused
-  const [calendarExpanded, setCalendarExpanded] = useState(false);
+  // Calendar state supports controlled persistence from CareCompanionApp so adding/deleting visits stays synced in view
+  const [localCalendarExpanded, setLocalCalendarExpanded] = useState(false);
   const [showAllVisits, setShowAllVisits] = useState(false);
   const [showAddRxModal, setShowAddRxModal] = useState(false);
   const [pendingDeleteVisit, setPendingDeleteVisit] =
     useState<VisitSchedule | null>(null);
 
   const initialYm = parseYearMonth(effectiveToday);
-  const [monthCursor, setMonthCursor] = useState<{
+  const [localMonthCursor, setLocalMonthCursor] = useState<{
     year: number;
     month: number;
   } | null>(null);
-  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const [localPickedDate, setLocalPickedDate] = useState<string | null>(null);
   const [dayModalOpen, setDayModalOpen] = useState(false);
+
+  const calendarExpanded = controlledCalendarExpanded ?? localCalendarExpanded;
+  const setCalendarExpanded = (next: boolean | ((prev: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(calendarExpanded) : next;
+    if (onChangeCalendarExpanded) onChangeCalendarExpanded(value);
+    else setLocalCalendarExpanded(value);
+  };
+
+  const monthCursor =
+    controlledMonthCursor !== undefined ? controlledMonthCursor : localMonthCursor;
+  const setMonthCursor = (next: { year: number; month: number } | null) => {
+    if (onChangeCalendarMonthCursor) onChangeCalendarMonthCursor(next);
+    else setLocalMonthCursor(next);
+  };
+
+  const pickedDate =
+    controlledPickedDate !== undefined ? controlledPickedDate : localPickedDate;
+  const setPickedDate = (next: string | null) => {
+    if (onChangeCalendarPickedDate) onChangeCalendarPickedDate(next);
+    else setLocalPickedDate(next);
+  };
   const isClient = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -983,33 +1018,47 @@ export default function HomeHubTab({
                 data-testid={`home-visit-card-${v.visitId}`}
                 className="rounded-2xl bg-[#FFFFFF] border border-[#EFE6DD] shadow-[0_3px_14px_rgba(43,45,66,0.05)] p-5 space-y-4"
               >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-[#6B7280]">
-                    <span className="inline-flex items-center gap-1.5 font-bold text-[#2B2D42]">
-                      <span
-                        aria-hidden="true"
-                        className={`h-2 w-2 rounded-full shrink-0 ${meta.dotClass}`}
-                      />
-                      <span>
-                        {isPublished ? '已分享看診結果' : meta.shortLabel}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-[#6B7280]">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-[#2B2D42]">
+                        <span
+                          aria-hidden="true"
+                          className={`h-2 w-2 rounded-full shrink-0 ${meta.dotClass}`}
+                        />
+                        <span>
+                          {isPublished ? '已分享看診結果' : meta.shortLabel}
+                        </span>
                       </span>
-                    </span>
-                    <span className="font-mono font-semibold text-[#1F7A6F] tabular-nums">
-                      {v.scheduledDate.replaceAll('-', '/')} ·{' '}
-                      {formatTimeSlotLabel(v.timeSlot)}
-                    </span>
+                      <span className="font-mono font-semibold text-[#1F7A6F] tabular-nums">
+                        {v.scheduledDate.replaceAll('-', '/')} ·{' '}
+                        {formatTimeSlotLabel(v.timeSlot)}
+                      </span>
+                    </div>
+
+                    <h2 className="text-lg sm:text-xl font-extrabold text-[#2B2D42] break-words whitespace-normal leading-snug">
+                      {v.hospitalName} {v.department}
+                    </h2>
+
+                    <p className="text-sm text-[#6B7280] break-words whitespace-normal">
+                      陪診人：{v.assignedCompanionName}
+                      {v.postVisitSummary?.visitHighlights?.[0]
+                        ? ` · ${v.postVisitSummary.visitHighlights[0]}`
+                        : ''}
+                    </p>
                   </div>
-
-                  <h2 className="text-lg sm:text-xl font-extrabold text-[#2B2D42] break-words whitespace-normal leading-snug">
-                    {v.hospitalName} {v.department}
-                  </h2>
-
-                  <p className="text-sm text-[#6B7280] break-words whitespace-normal">
-                    陪診人：{v.assignedCompanionName}
-                    {v.postVisitSummary?.visitHighlights?.[0]
-                      ? ` · ${v.postVisitSummary.visitHighlights[0]}`
-                      : ''}
-                  </p>
+                  {onDeleteVisit && (
+                    <button
+                      type="button"
+                      data-testid={`home-delete-visit-btn-${v.visitId}`}
+                      aria-label={`刪除 ${v.scheduledDate.slice(5).replace('-', '/')} ${v.hospitalName} ${v.department}`}
+                      title="刪除看診"
+                      onClick={() => setPendingDeleteVisit(v)}
+                      className="min-h-[44px] min-w-[44px] -mr-1.5 -mt-1.5 rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
 
                 {/* 首頁唯一一顆實心橘色 Primary CTA */}
@@ -1057,7 +1106,7 @@ export default function HomeHubTab({
         <button
           type="button"
           data-testid="home-quick-add-visit-btn"
-          onClick={() => onOpenAddVisit(effectiveToday)}
+          onClick={() => onOpenAddVisit(selectedDate || effectiveToday)}
           className={`inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#FFFFFF] border border-[#EFE6DD] hover:bg-[#FFF4EC] hover:border-[#F6D5BE] active:scale-[0.98] text-[#2B2D42] font-bold transition-all whitespace-normal break-words text-center px-3 py-2.5 shadow-[0_1px_4px_rgba(43,45,66,0.03)] ${
             elderMode
               ? 'min-h-[54px] text-sm sm:text-base'

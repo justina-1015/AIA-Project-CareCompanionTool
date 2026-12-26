@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -140,6 +140,15 @@ export default function VisitsTab({
   const [allergyExpanded, setAllergyExpanded] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moreMenuOpen]);
 
   // Pre-visit optional states
   const [generatingQuestions, setGeneratingQuestions] = useState(false);
