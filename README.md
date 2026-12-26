@@ -31,7 +31,7 @@
 
 ### 🏥 合作藥局端（B2B Partner Portal）
 - **QR Code／條碼優惠券核銷與漏斗**：藥師現場掃碼或輸入序號完成核銷（核銷成功自動清空輸入框、`unixepoch()` 精確比對到期日與同一 D1 `batch` 更新真實 `COUNT(*)` 核銷數、`HTTP 409` 阻擋跨店與重複核銷），即時追蹤去識別化「曝光 → 領券 → 到店核銷」轉換率。
-- **門市知識庫合規管理**：管理營業時間、無障礙／親子設施與 **9 大分類**非處方日常照護用品優惠（`COMMERCE_DB` 預設 **78 筆**，含慢箋代領／出國一次領、隱私防火牆、操作教學、週末早晚班彙整，搭配 30 秒讀取快取），上架時自動攔截處方藥促銷違規詞與非法分類代碼。
+- **門市知識庫合規管理**：管理營業時間、無障礙／親子設施與 **9 大分類**非處方日常照護用品優惠（`COMMERCE_DB` 預設 SQL **78 筆**，線上含後續新增共 **91 筆**；`main` 記憶體版內建 **68 筆**；含慢箋代領／出國一次領、隱私防火牆、操作教學、週末早晚班彙整，搭配 30 秒讀取快取），上架時自動攔截處方藥促銷違規詞與非法分類代碼。
 - **Grounded-Only 溫馨簡短藥局 AI 問答**：透過 Gemini 嚴格依據 `<context>` 知識庫作答並搭配 `FormattedRagMessage.tsx` 安全渲染 `**粗體**`、行內優惠碼與 Markdown 比較表格（**零截斷**、溫馨簡短 3–6 行）；強化 `WELCOME100`／`HEALTH250`／`REST90`／`ENERGY150`／`FREESHIP` 精準加權檢索；支援急症優先勸導就醫／119、醫材護具／指示藥排除優惠碼與混合購物車試算、單一優惠碼推薦與藥師安全提醒，且 AI 不可用時提供完整無截斷降級回覆。
 
 ---
@@ -57,8 +57,8 @@
 - **地圖與視覺化**：`leaflet` + OpenStreetMap、`qrcode.react`（優惠券 QR Code）
 - **AI 與語言處理**：`@google/genai`（Google Gemini API，預設 `gemini-3.5-flash-lite`）、`opencc-js`（簡轉繁台灣用語）
 - **資料庫與持久化**：
-  - **`cloudflare-deploy` 分支**：雙實體隔離 **Cloudflare D1**（`care-companion-health-db` 儲存帳號／Session／`family_states` 樂觀鎖雲端同步；`care-companion-commerce-db` 儲存 17 家藥局／優惠券歸因／**78 筆**合規知識庫）＋ 裝置偏好 `localStorage`（`carecompanion_theme_mode`）
-  - **`main` 分支（Google AI Studio 相容版）**：版本化 `localStorage`（`carecompanion_app_state_v14`）＋ 離線暫存佇列＋記憶體版 17 家藥局與 23 筆預設優惠券／漏斗數據
+  - **`cloudflare-deploy` 分支**：雙實體隔離 **Cloudflare D1**（`care-companion-health-db` 儲存帳號／Session／`family_states` 樂觀鎖雲端同步；`care-companion-commerce-db` 儲存 17 家藥局／44 筆優惠券歸因／預設 SQL **78 筆**知識庫，線上目前共 **91 筆**）＋ 裝置偏好 `localStorage`（`carecompanion_theme_mode`）
+  - **`main` 分支（Google AI Studio 相容版）**：版本化 `localStorage`（`carecompanion_app_state_v14`）＋ 離線暫存佇列＋記憶體版 17 家藥局、23 筆預設優惠券／漏斗數據與 **68 筆**內建知識庫
 - **部署架構（雙分支）**：
   - `main`：Next.js Standalone（`server.js`），支援 **Google AI Studio** 與 **Cloud Run／Node.js** 部署
   - `cloudflare-deploy`：透過 [`vinext`](https://github.com/cloudflare/vinext) 與 `@cloudflare/vite-plugin`／`cf` 部署至 **Cloudflare Workers**（已啟用 Logs／Traces／Issues 觀測與壓縮圖檔）
