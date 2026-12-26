@@ -118,11 +118,12 @@ export const TEST_PERSONAS: TestPersona[] = [
     portalRole: 'FAMILY',
     scenarioCategory: '主照顧者總管：管理林阿嬤檔案、查看家人動態與 AI 看診摘要',
     scenarioSummary:
-      '預設登入角色。負責統籌 71 歲母親「林阿嬤」的健康檔案、追蹤家人共同紀錄、查看 AI 看診摘要與慢箋領藥進度。',
+      '預設登入角色。負責統籌 71 歲母親「林阿嬤」的健康檔案、追蹤家人共同紀錄、查看 AI 看診摘要與慢箋領藥進度；帳號內已預設領取安康鄰里社區藥局「大字體分藥盒折價 50 元」優惠券（CARE-DAAN-8821）。',
     verificationSteps: [
       '於首頁檢視林阿嬤的今日門診、當期慢箋領藥進度與「語音記日常」快速入口',
       '點開已完成的台大醫院心臟內科歷史摘要，確認已發布狀態會鎖定禁止取消',
       '切至「家人動態」檢視陳美玲今日中午領藥與林志豪今日陪診排程通知',
+      '切至「藥局與優惠 → 已存優惠券」出示 CARE-DAAN-8821（大字體分藥盒折價 50 元）供秀秀藥師核銷',
     ],
     verificationItems: [
       {
@@ -159,11 +160,10 @@ export const TEST_PERSONAS: TestPersona[] = [
     portalRole: 'FAMILY',
     scenarioCategory: '本次陪診人：看診過敏警示、陪診錄音、AI 整理與慢箋領藥',
     scenarioSummary:
-      '今日陪同林阿嬤赴台大醫院心臟內科看診，可展示盤尼西林紅色過敏警示、陪診錄音與 AI 整理重點；帳號內已預設領取安康鄰里社區藥局「大字體分藥盒折價 50 元」優惠券（CARE-DAAN-8821）。',
+      '今日陪同林阿嬤赴台大醫院心臟內科看診，可展示盤尼西林紅色過敏警示、陪診錄音與 AI 整理重點。',
     verificationSteps: [
       '於首頁點擊今日台大醫院心臟內科卡片，檢視盤尼西林紅色過敏警示並操作陪診錄音與 AI 整理',
       '於首頁當期慢箋卡測試第 2 次「標記已領藥」與 409 Conflict 防重複領藥警告',
-      '切至「藥局與優惠 → 已存優惠券」出示 CARE-DAAN-8821（大字體分藥盒折價 50 元）供秀秀藥師核銷',
     ],
     verificationItems: [
       {
@@ -179,11 +179,11 @@ export const TEST_PERSONAS: TestPersona[] = [
         itemId: 'p02-2',
         moduleKey: 'COUPON_DEDUP_AND_VOUCHERS',
         targetTab: 'prescriptions',
-        targetPrescriptionsSubTab: 'vouchers',
+        targetPrescriptionsSubTab: 'pharmacies',
         actionStep:
-          '切至「藥局與優惠 → 已存優惠券」，確認已持有安康藥局 CARE-DAAN-8821 並可切換 QR/條碼',
+          '切至「藥局與優惠 → 鄰近健保藥局」，瀏覽附近合作藥局與優惠方案',
         successCriteria:
-          '顯示「大字體分藥盒折價 50 元」待核銷優惠券，切換至角色 05 秀秀藥師即可直接核銷',
+          '顯示鄰近健保藥局真實地圖、距離與合法非處方照護用品優惠資訊',
       },
     ],
     linkedUserId: 'cg-zhihao',
@@ -289,7 +289,7 @@ export const TEST_PERSONAS: TestPersona[] = [
     linkedPharmacyId: 'ph-daan-01',
     scenarioCategory: 'B2B 合作藥局後台：掃碼核銷與去識別化轉換漏斗',
     scenarioSummary:
-      '安康鄰里社區藥局（大安仁愛店）駐店藥師後台，距離林阿嬤家僅 170 公尺（步行 2 分鐘）；可直接核銷林志豪持有的「大字體分藥盒折價 50 元」優惠碼 CARE-DAAN-8821，完全隔離病患病史。',
+      '安康鄰里社區藥局（大安仁愛店）駐店藥師後台，距離林阿嬤家約 150 公尺（步行 2 分鐘）；可直接核銷林雅婷持有的「大字體分藥盒折價 50 元」優惠碼 CARE-DAAN-8821，完全隔離病患病史。',
     verificationSteps: [
       '驗證後台僅顯示「安康鄰里社區藥局」去識別化曝光、領券與核銷轉換漏斗，零病患醫療個資外洩',
       '輸入或點選本店優惠碼 CARE-DAAN-8821 驗證核銷成功；輸入他店碼 CARE-RENA-5201 驗證拒絕核銷',
@@ -300,7 +300,7 @@ export const TEST_PERSONAS: TestPersona[] = [
         itemId: 'p05-1',
         moduleKey: 'PHARMACY_PARTNER_ISOLATION',
         actionStep:
-          '核銷林志豪持有之本店優惠碼 CARE-DAAN-8821（大字體分藥盒折價 50 元）並測試跨店拒核',
+          '核銷林雅婷持有之本店優惠碼 CARE-DAAN-8821（大字體分藥盒折價 50 元）並測試跨店拒核',
         successCriteria:
           '本店券核銷成功且轉換漏斗核銷數 +1；跨店代碼 CARE-RENA-5201 明確阻斷拒絕核銷',
       },

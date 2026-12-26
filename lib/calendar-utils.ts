@@ -489,12 +489,97 @@ export function extractDistrictFromAddress(
 }
 
 export interface SimulatedCoords {
-  x: number; // 0..100 percentage on simulated map canvas
-  y: number; // 0..100 percentage on simulated map canvas
+  x: number; // 0..100 percentage fallback
+  y: number; // 0..100 percentage fallback
+}
+
+export interface GeoLatLng {
+  lat: number;
+  lng: number;
+}
+
+const KNOWN_PHARMACY_LAT_LNG: Record<string, GeoLatLng> = {
+  'ph-daan-01': { lat: 25.03605, lng: 121.54975 }, // 台北市大安區仁愛路四段 112 巷 18 號
+  'ph-daan-02': { lat: 25.03338, lng: 121.55319 }, // 台北市大安區信義路四段 235 號 1 樓
+};
+
+/**
+ * 依據居住地址或行政區取得真實 WGS84 經緯度（供 OpenStreetMap 地圖定位與距離計算）
+ */
+export function estimateHomeLatLng(address: string, district: string): GeoLatLng {
+  const clean = `${address} ${district}`.replaceAll('臺', '台');
+
+  if (clean.includes('仁愛路四段') && clean.includes('128')) {
+    return { lat: 25.0373, lng: 121.5502 };
+  }
+  if (clean.includes('仁愛路')) return { lat: 25.0373, lng: 121.5502 };
+  if (clean.includes('信義路四段')) return { lat: 25.0333, lng: 121.552 };
+  if (clean.includes('和平東路') || clean.includes('師大')) {
+    return { lat: 25.0265, lng: 121.5318 };
+  }
+  if (clean.includes('光復南路')) return { lat: 25.0378, lng: 121.5576 };
+  if (clean.includes('忠孝東路四段')) return { lat: 25.0418, lng: 121.5515 };
+  if (clean.includes('敦化南路')) return { lat: 25.0342, lng: 121.549 };
+  if (clean.includes('南昌路') || clean.includes('中正')) {
+    return { lat: 25.0298, lng: 121.5198 };
+  }
+  if (clean.includes('信義區')) return { lat: 25.033, lng: 121.5654 };
+  if (clean.includes('民生東路') || clean.includes('松山')) {
+    return { lat: 25.0586, lng: 121.5528 };
+  }
+  if (clean.includes('中山')) return { lat: 25.0642, lng: 121.526 };
+  if (clean.includes('內湖')) return { lat: 25.069, lng: 121.588 };
+  if (clean.includes('士林')) return { lat: 25.0928, lng: 121.526 };
+  if (clean.includes('北投')) return { lat: 25.132, lng: 121.4985 };
+  if (clean.includes('文山')) return { lat: 24.9896, lng: 121.57 };
+  if (clean.includes('萬華')) return { lat: 25.0342, lng: 121.499 };
+  if (clean.includes('南港')) return { lat: 25.0553, lng: 121.607 };
+  if (clean.includes('大同')) return { lat: 25.063, lng: 121.513 };
+  return { lat: 25.0368, lng: 121.5488 };
 }
 
 /**
- * 依據居住地址關鍵字推算模擬 Google 地圖上的住家錨點座標
+ * 取得合作藥局的真實 WGS84 經緯度
+ */
+export function getPharmacyLatLng(pharmacy: {
+  pharmacyId: string;
+  address: string;
+  district: string;
+}): GeoLatLng {
+  if (KNOWN_PHARMACY_LAT_LNG[pharmacy.pharmacyId]) {
+    return KNOWN_PHARMACY_LAT_LNG[pharmacy.pharmacyId];
+  }
+  return estimateHomeLatLng(pharmacy.address, pharmacy.district);
+}
+
+/**
+ * 使用 Haversine 公式計算兩組真實經緯度間之距離（公尺）與預估步行時間（分鐘）
+ */
+export function haversineDistanceMeters(
+  a: GeoLatLng,
+  b: GeoLatLng
+): { meters: number; walkMinutes: number } {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+
+  const sinDLat = Math.sin(dLat / 2);
+  const sinDLng = Math.sin(dLng / 2);
+  const h =
+    sinDLat * sinDLat +
+    Math.cos(lat1) * Math.cos(lat2) * sinDLng * sinDLng;
+  const rawMeters = 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  // 步行距離約為直線距離 1.15 倍，四捨五入至 10 公尺
+  const meters = Math.max(50, Math.round((rawMeters * 1.15) / 10) * 10);
+  const walkMinutes = Math.max(1, Math.round(meters / 75));
+  return { meters, walkMinutes };
+}
+
+/**
+ * 依據居住地址關鍵字推算地圖錨點座標（保留向後相容）
  */
 export function estimateHomeMapCoords(address: string, district: string): SimulatedCoords {
   const clean = `${address} ${district}`.replaceAll('臺', '台');
@@ -517,7 +602,7 @@ export function estimateHomeMapCoords(address: string, district: string): Simula
 }
 
 /**
- * 計算模擬地圖上住家與合作藥局的距離（公尺）與預估步行時間（分鐘）
+ * 計算住家與合作藥局的距離（保留向後相容）
  */
 export function estimateDistanceMeters(
   home: SimulatedCoords,

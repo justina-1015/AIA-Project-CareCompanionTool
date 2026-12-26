@@ -30,6 +30,28 @@ interface AddVisitScheduleModalProps {
  * 單一職責元件：新增看診排程表單（供「首頁月曆」與「門診照護月曆」共用）
  * 存檔完成後直接關閉並回到原本的月曆主畫面，不強迫跳入「診前準備」。
  */
+const COMMON_DEPARTMENTS = [
+  '心臟內科',
+  '一般內科',
+  '家醫科',
+  '小兒科',
+  '骨科',
+  '神經內科',
+  '腸胃肝膽科',
+  '耳鼻喉科',
+  '眼科',
+  '皮膚科',
+  '復健科',
+  '胸腔內科',
+  '新陳代謝科',
+  '泌尿科',
+  '婦產科',
+  '身心科',
+  '牙科',
+] as const;
+
+const CUSTOM_DEPT_OPTION = '__CUSTOM__';
+
 export default function AddVisitScheduleModal({
   open,
   initialDate,
@@ -42,14 +64,16 @@ export default function AddVisitScheduleModal({
   onClose,
   onCreateVisit,
 }: AddVisitScheduleModalProps) {
+  const defaultDept = activeCaree.type === 'CHILD' ? '小兒科' : '心臟內科';
   const [schedDate, setSchedDate] = useState(initialDate);
   const [schedSlot, setSchedSlot] = useState<'MORNING' | 'AFTERNOON' | 'EVENING'>(
     'MORNING'
   );
   const [schedHospital, setSchedHospital] = useState('台大醫院');
-  const [schedDept, setSchedDept] = useState(
-    activeCaree.type === 'CHILD' ? '小兒科' : '心臟內科'
-  );
+  const [schedDeptOption, setSchedDeptOption] = useState<string>(defaultDept);
+  const [schedDeptCustom, setSchedDeptCustom] = useState('');
+  const schedDept =
+    schedDeptOption === CUSTOM_DEPT_OPTION ? schedDeptCustom : schedDeptOption;
   const [schedCompanionId, setSchedCompanionId] = useState(
     currentUser.linkedCareeId !== activeCaree.careeId
       ? currentUser.userId
@@ -163,13 +187,28 @@ export default function AddVisitScheduleModal({
           </div>
           <div className="space-y-1.5">
             <label className="text-sm font-bold text-[#3C4A56]">科別（選填）</label>
-            <input
-              type="text"
-              value={schedDept}
-              onChange={(e) => setSchedDept(e.target.value)}
-              placeholder="例：心臟內科"
+            <select
+              value={schedDeptOption}
+              onChange={(e) => setSchedDeptOption(e.target.value)}
               className="w-full rounded-xl border border-[#D9D0C3] bg-[#FFFEFC] px-3.5 min-h-[48px] text-[15px]"
-            />
+            >
+              {COMMON_DEPARTMENTS.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+              <option value={CUSTOM_DEPT_OPTION}>其他（自行輸入）</option>
+            </select>
+            {schedDeptOption === CUSTOM_DEPT_OPTION && (
+              <input
+                type="text"
+                autoFocus
+                value={schedDeptCustom}
+                onChange={(e) => setSchedDeptCustom(e.target.value)}
+                placeholder="請輸入科別，例如：風濕免疫科"
+                className="w-full rounded-xl border border-[#D9D0C3] bg-[#FFFEFC] px-3.5 min-h-[46px] text-[15px]"
+              />
+            )}
           </div>
         </div>
 

@@ -38,7 +38,7 @@ const COMMON_FAQS = [
   '哪家合作藥局有無障礙入口或親子友善空間？',
   '門市目前有哪些長者居家照護或兒童用品優惠？',
   '領取的優惠券 QR Code 或條碼該怎麼使用？',
-  '阿嬤血壓比較高可以自己停藥嗎？（測試非醫療攔截）',
+  '阿嬤血壓比較高可以自己停藥嗎？',
 ];
 
 export default function FloatingPharmacyHelper({
@@ -271,10 +271,7 @@ export default function FloatingPharmacyHelper({
                                   key={c.docId}
                                   className="rounded-xl bg-[#F3EFEA] border border-[#E2D9CF] px-2.5 py-1.5 text-xs text-[#2B2D42]"
                                 >
-                                  <span className="font-mono font-bold text-[#1F7A6F]">
-                                    {c.docId}
-                                  </span>{' '}
-                                  · {c.title}
+                                  {c.title}
                                   {c.isNewlyUploaded && (
                                     <span className="text-[#E07A38] font-bold">
                                       （最新上架）

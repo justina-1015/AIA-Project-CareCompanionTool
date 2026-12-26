@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Accessibility,
-  Calendar,
   Check,
   ChevronDown,
   FileHeart,
@@ -12,12 +11,10 @@ import {
   MessageCircleHeart,
   Plus,
   RefreshCw,
-  RotateCcw,
   SlidersHorizontal,
   UserCog,
   UserPlus,
   Users,
-  Wifi,
   WifiOff,
 } from 'lucide-react';
 import AddVisitScheduleModal from './AddVisitScheduleModal';
@@ -53,7 +50,6 @@ import {
   type CreateCustomUserInput,
 } from '@/lib/custom-user-sandbox';
 import {
-  addDays,
   createEntityId,
   getTodayDateStr,
   reconcileCareeSeniorStatus,
@@ -525,9 +521,7 @@ export default function CareCompanionApp() {
     setElderMode(persona.defaultElderMode);
     setSimulatedWeakNet(persona.defaultOfflineMode);
     setSelfReportedEditorCareeId(null);
-    showToast(
-      `已切換驗證角色：${persona.code} ${persona.name}（模擬日期已重置回今日）`
-    );
+    showToast(`已切換帳號：${persona.name}`);
   };
 
   const handleSwitchCurrentUser = (userId: string) => {
@@ -569,8 +563,8 @@ export default function CareCompanionApp() {
     setSelfReportedEditorCareeId(null);
     showToast(
       bundle.initialCaree
-        ? `已新增並切換為「${bundle.persona.name}」，並建立本人健康檔案！可立即體驗所有功能。`
-        : `已新增並切換為「${bundle.persona.name}」，請點「新增／串連」建立本人或家人檔案開始體驗！`
+        ? `已新增並切換為「${bundle.persona.name}」，並建立本人健康檔案。`
+        : `已新增並切換為「${bundle.persona.name}」，請點「新增／串連」建立本人或家人檔案。`
     );
   };
 
@@ -606,7 +600,7 @@ export default function CareCompanionApp() {
     if (activePersonaId === personaId) {
       handleApplyPersona(TEST_PERSONAS[0]);
     }
-    showToast(`已刪除自訂驗證使用者「${target.name}」及其隔離資料。`);
+    showToast(`已刪除使用者「${target.name}」的資料。`);
   };
 
   const handleApplyAdvancedKit = (personaId: string) => {
@@ -639,7 +633,7 @@ export default function CareCompanionApp() {
                 confirmationStatus: 'PENDING_CONFIRMATION',
                 pendingDraft: kit.selfDraftPatch.pendingDraft,
                 lastModifiedByUserId: 'cg-sim-family',
-                lastModifiedByName: '共同照護家人（範例）',
+                lastModifiedByName: '共同照護家人',
                 lastModifiedByRole: 'CAREGIVER',
                 lastModifiedAt: nowIso,
               },
@@ -679,9 +673,7 @@ export default function CareCompanionApp() {
     setActiveCareeId(kit.updatedSelfCareeId);
     setSimulatedToday(baselineToday);
     setActiveTab('home');
-    showToast(
-      `已為「${targetPersona.name}」套用進階測試情境（含待本人確認、同日雙診、明日24h、倒數3天雙慢箋與兩天後滿65歲長輩）！`
-    );
+    showToast(`已為「${targetPersona.name}」套用預設家庭情境資料。`);
   };
 
   const handleToggleChecklistItem = (personaId: string, itemId: string) => {
@@ -1542,7 +1534,7 @@ export default function CareCompanionApp() {
     handleNavigateTab('home');
     setShowAppSettingsSheet(false);
     setSelfReportedEditorCareeId(null);
-    showToast('已重置為預設家庭照護示範資料。');
+    showToast('已還原預設家庭資料。');
   };
 
   if (!hydrated) {
@@ -1588,8 +1580,8 @@ export default function CareCompanionApp() {
         title={isPharmacyPartner ? '藥局端顯示與系統設定' : '功能設定與個人資料'}
         subtitle={
           isPharmacyPartner
-            ? '可切換友善大字模式或切換不同合作藥局／家庭端測試角色'
-            : '友善大字模式、自述病史與過敏史修改、新增成員與弱網離線測試'
+            ? '調整顯示字級與帳號切換'
+            : '調整顯示字級、健康與過敏史及家庭成員管理'
         }
         onClose={() => setShowAppSettingsSheet(false)}
       >
@@ -1676,86 +1668,10 @@ export default function CareCompanionApp() {
             </>
           )}
 
-          {/* 3. Offline Weak-Net Simulator & Test Date Simulator (Consumer only) */}
-          {!isPharmacyPartner && (
-            <>
-              <button
-                type="button"
-                onClick={() => setSimulatedWeakNet((v) => !v)}
-                className={`w-full flex items-center justify-between gap-3 px-4 min-h-[52px] rounded-2xl text-sm font-bold border transition-colors ${
-                  isOffline
-                    ? 'border-[#F6D5BE] bg-[#FFF4EC] text-[#C05621]'
-                    : 'border-[#EFE6DD] bg-[#FFFFFF] text-[#2B2D42]'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  {isOffline ? (
-                    <WifiOff className="h-5 w-5 text-[#E07A38] shrink-0" />
-                  ) : (
-                    <Wifi className="h-5 w-5 text-[#2A9D8F] shrink-0" />
-                  )}
-                  <span className="break-words whitespace-normal text-left">
-                    模擬醫院診間弱網離線暫存
-                  </span>
-                </span>
-                <span className="text-xs shrink-0">
-                  {isOffline ? '離線中' : '連線正常'}
-                </span>
-              </button>
-
-              <div className="rounded-2xl border border-[#F6D5BE] bg-[#FFF4EC]/80 p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#C05621]">
-                    <Calendar className="h-4 w-4 text-[#E07A38] shrink-0" />
-                    <span>測試用日期模擬</span>
-                  </span>
-                  <span className="text-xs font-mono font-bold text-[#C05621] tabular-nums">
-                    {simulatedToday.replaceAll('-', '/')}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <input
-                    type="date"
-                    aria-label="模擬系統今日日期"
-                    value={simulatedToday}
-                    onChange={(e) => {
-                      if (e.target.value) setSimulatedToday(e.target.value);
-                    }}
-                    className="rounded-xl border border-[#F6D5BE] bg-[#FFFFFF] px-3 min-h-[44px] text-sm font-mono font-bold text-[#2B2D42]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSimulatedToday((d) => addDays(d, -1))}
-                    className="rounded-xl border border-[#F6D5BE] bg-[#FFFFFF] px-3.5 min-h-[44px] text-sm font-bold text-[#C05621]"
-                  >
-                    -1 天
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSimulatedToday((d) => addDays(d, 1))}
-                    className="rounded-xl border border-[#F6D5BE] bg-[#FFFFFF] px-3.5 min-h-[44px] text-sm font-bold text-[#C05621]"
-                  >
-                    +1 天
-                  </button>
-                  {simulatedToday !== getTodayDateStr() && (
-                    <button
-                      type="button"
-                      onClick={() => setSimulatedToday(getTodayDateStr())}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#E07A38] bg-[#FFFFFF] px-3.5 min-h-[44px] text-sm font-bold text-[#C05621]"
-                    >
-                      <RotateCcw className="h-4 w-4" />
-                      <span>回今日</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* 4. Demo Role Switcher Section */}
+          {/* 3. Account Switcher Section */}
           <div className="space-y-2 pt-2 border-t border-[#EFE6DD]">
             <label className="block text-sm font-bold text-[#2B2D42] break-words whitespace-normal">
-              Demo 切換登入操作者（目前：{activePersona.code} {activePersona.name}）
+              切換操作帳號（目前：{activePersona.name}）
             </label>
             <select
               value={currentUserId}
@@ -1781,7 +1697,7 @@ export default function CareCompanionApp() {
             }}
           >
             <Users className="h-4 w-4 shrink-0" />
-            <span>Demo 切換角色與新增使用者（共 {allPersonas.length} 位）</span>
+            <span>切換帳號與新增使用者</span>
           </AccessibleButton>
 
           {!isPharmacyPartner && (
@@ -1806,7 +1722,7 @@ export default function CareCompanionApp() {
             onClick={handleResetDemo}
             className="w-full text-sm font-semibold text-[#6B7280] hover:text-[#2B2D42] py-2 underline min-h-[44px]"
           >
-            重置為預設示範資料
+            還原預設資料
           </button>
         </div>
       </AccessibleBottomSheet>

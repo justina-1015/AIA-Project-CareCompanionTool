@@ -1,7 +1,8 @@
 export const AI_DISCLAIMER =
   'AI 輔助整理，請以實際觀察、醫院單據與醫師指示為準';
 
-export const NO_API_KEY_MESSAGE = '因暫未接API所以無產出內容';
+export const NO_API_KEY_MESSAGE =
+  '目前 AI 整理服務暫時無法使用，請稍後再試或改以文字記錄。';
 
 export const TAIPEI_DISTRICTS = [
   '台北市中正區',
