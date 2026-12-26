@@ -244,7 +244,7 @@ export default function DailyRecordsTimelineView({
   };
 
   return (
-    <div className="space-y-4 min-w-0 pb-[calc(6rem+env(safe-area-inset-bottom))]">
+    <div className="space-y-4 min-w-0 pb-6">
       {/* Top 2-Tab Bar: 語音記日常 | 家人共同紀錄 */}
       <div
         role="tablist"

@@ -162,7 +162,10 @@ export default function HomeHubTab({
 
   // Calendar state supports controlled persistence from CareCompanionApp so adding/deleting visits stays synced in view
   const [localCalendarExpanded, setLocalCalendarExpanded] = useState(false);
-  const [showAllVisits, setShowAllVisits] = useState(false);
+  const [showAllVisitsCareeId, setShowAllVisitsCareeId] = useState<string | null>(
+    null
+  );
+  const showAllVisits = showAllVisitsCareeId === activeCaree.careeId;
   const [showAddRxModal, setShowAddRxModal] = useState(false);
   const [pendingDeleteVisit, setPendingDeleteVisit] =
     useState<VisitSchedule | null>(null);
@@ -330,7 +333,7 @@ export default function HomeHubTab({
   const selectedTotalCount =
     selectedDayVisits.length + selectedDayRefills.length;
 
-  const monthEventDates = useMemo(
+  const allMonthEventDates = useMemo(
     () =>
       Array.from(
         new Set(
@@ -343,9 +346,14 @@ export default function HomeHubTab({
             )
             .map((c) => c.dateStr)
         )
-      ).slice(0, 6),
+      ),
     [cells, visitsByDate, refillsByDate]
   );
+  const monthEventDates = useMemo(
+    () => allMonthEventDates.slice(0, 6),
+    [allMonthEventDates]
+  );
+  const extraMonthEventCount = Math.max(0, allMonthEventDates.length - 6);
 
   const handleShiftMonth = (delta: number) => {
     setMonthCursor(shiftYearMonth(viewYear, viewMonth, delta));
@@ -1090,7 +1098,7 @@ export default function HomeHubTab({
                       aria-label={`刪除 ${v.scheduledDate.slice(5).replace('-', '/')} ${v.hospitalName} ${v.department}`}
                       title="刪除看診"
                       onClick={() => setPendingDeleteVisit(v)}
-                      className="min-h-[44px] min-w-[44px] -mr-1.5 -mt-1.5 rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                      className="min-h-[44px] min-w-[44px] -mr-1.5 -mt-1.5 rounded-xl flex items-center justify-center text-[#6B7280] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1281,7 +1289,7 @@ export default function HomeHubTab({
                       aria-label={`刪除 ${v.scheduledDate.slice(5).replace('-', '/')} ${v.hospitalName} ${v.department}`}
                       title="刪除看診"
                       onClick={() => setPendingDeleteVisit(v)}
-                      className="min-h-[44px] min-w-[44px] mr-1.5 rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                      className="min-h-[44px] min-w-[44px] mr-1.5 rounded-xl flex items-center justify-center text-[#6B7280] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1296,7 +1304,11 @@ export default function HomeHubTab({
               type="button"
               data-testid="toggle-all-visits-btn"
               aria-expanded={showAllVisits}
-              onClick={() => setShowAllVisits((v) => !v)}
+              onClick={() =>
+                setShowAllVisitsCareeId((prev) =>
+                  prev === activeCaree.careeId ? null : activeCaree.careeId
+                )
+              }
               className="w-full min-h-[44px] text-sm font-semibold text-[#1F7A6F] hover:text-[#2B2D42] flex items-center justify-center gap-1 transition-colors"
             >
               {showAllVisits ? (
@@ -1432,6 +1444,11 @@ export default function HomeHubTab({
                                 </button>
                               ))}
                             </div>
+                            {extraMonthEventCount > 0 && (
+                              <p className="text-xs text-[#6B7280]">
+                                本月另有 {extraMonthEventCount} 個日期有排程，可回到月曆點選查看。
+                              </p>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1508,7 +1525,7 @@ export default function HomeHubTab({
                                           setDayModalOpen(false);
                                           setPendingDeleteVisit(v);
                                         }}
-                                        className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                                        className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#6B7280] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
                                       >
                                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                                       </button>

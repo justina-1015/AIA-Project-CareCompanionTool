@@ -98,8 +98,8 @@ export default function SelfReportedEditorSheet({
               <ShieldCheck className="h-4 w-4 text-[#4A6B82]" />
               <span>自述資料生效方式</span>
             </p>
-            <div className="flex flex-col gap-2 text-xs text-[#3C4A56]">
-              <label className="flex items-start gap-2 cursor-pointer">
+            <div className="flex flex-col gap-1 text-xs text-[#3C4A56]">
+              <label className="flex items-center gap-2.5 min-h-[44px] py-1.5 cursor-pointer">
                 <input
                   type="radio"
                   name="editorMgmtMode"
@@ -111,7 +111,7 @@ export default function SelfReportedEditorSheet({
                 />
                 <span>須本人確認（同意後正式更新）</span>
               </label>
-              <label className="flex items-start gap-2 cursor-pointer">
+              <label className="flex items-center gap-2.5 min-h-[44px] py-1.5 cursor-pointer">
                 <input
                   type="radio"
                   name="editorMgmtMode"

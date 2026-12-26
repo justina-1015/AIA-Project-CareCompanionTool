@@ -1645,7 +1645,7 @@ export default function VisitsTab({
                       key={prompt.promptKey}
                       className="rounded-2xl border border-[#EFE6DD] bg-[#FFFBF7] p-3.5 space-y-2"
                     >
-                      <label className="flex items-start gap-2.5 cursor-pointer">
+                      <label className="flex items-start gap-2.5 min-h-[44px] py-1.5 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={prompt.reviewed}
@@ -1752,7 +1752,7 @@ export default function VisitsTab({
                           key={q.questionId}
                           className="flex items-start justify-between gap-3 rounded-xl border border-[#BBE5DF] bg-[#FFFFFF] p-3.5 text-sm text-[#2B2D42]"
                         >
-                          <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+                          <label className="flex items-start gap-2.5 min-h-[44px] py-1.5 cursor-pointer flex-1 min-w-0">
                             <input
                               type="checkbox"
                               checked={Boolean(q.checked)}
@@ -1872,7 +1872,7 @@ export default function VisitsTab({
                 ].map((item) => (
                   <label
                     key={item.key}
-                    className="flex items-start gap-3 rounded-xl p-2 cursor-pointer hover:bg-[#FFFFFF]/70 transition-colors text-sm"
+                    className="flex items-start gap-3 min-h-[44px] rounded-xl p-2.5 cursor-pointer hover:bg-[#FFFFFF]/70 transition-colors text-sm"
                   >
                     <input
                       type="checkbox"

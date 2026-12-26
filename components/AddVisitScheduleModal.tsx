@@ -69,7 +69,7 @@ export default function AddVisitScheduleModal({
   const [schedSlot, setSchedSlot] = useState<'MORNING' | 'AFTERNOON' | 'EVENING'>(
     'MORNING'
   );
-  const [schedHospital, setSchedHospital] = useState('台大醫院');
+  const [schedHospital, setSchedHospital] = useState('');
   const [schedDeptOption, setSchedDeptOption] = useState<string>(defaultDept);
   const [schedDeptCustom, setSchedDeptCustom] = useState('');
   const schedDept =
@@ -283,7 +283,7 @@ export default function AddVisitScheduleModal({
                 </li>
               )}
             </ul>
-            <label className="flex items-center gap-2.5 pt-1 cursor-pointer font-bold">
+            <label className="flex items-center gap-2.5 pt-1 min-h-[44px] py-1.5 cursor-pointer font-bold">
               <input
                 type="checkbox"
                 checked={confirmOverrideWarning}

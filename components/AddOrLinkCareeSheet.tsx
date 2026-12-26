@@ -120,8 +120,10 @@ export default function AddOrLinkCareeSheet({
     existingSelfCaree ? '1958-06-15' : '1988-05-15'
   );
   const [newGender, setNewGender] = useState<Gender>('MALE');
-  const [newAddress, setNewAddress] = useState('台北市大安區仁愛路四段 128 號');
-  const detectedDistrict = extractDistrictFromAddress(newAddress, '台北市大安區');
+  const [newAddress, setNewAddress] = useState('');
+  const detectedDistrict = newAddress.trim()
+    ? extractDistrictFromAddress(newAddress, '台北市大安區')
+    : '';
   const [newManagementMode, setNewManagementMode] =
     useState<ProfileManagementMode>('SELF_CONFIRM_REQUIRED');
   const [newGuardianChecked, setNewGuardianChecked] = useState(false);
@@ -310,7 +312,7 @@ export default function AddOrLinkCareeSheet({
 
     setNewDisplayName('');
     setNewNickname('');
-    setNewAddress('台北市大安區仁愛路四段 128 號');
+    setNewAddress('');
     setNewMedHistory('');
     setNewDrugAllergy('');
     setNewFoodAllergy('');
@@ -853,7 +855,7 @@ export default function AddOrLinkCareeSheet({
                       </div>
                     )}
 
-                    <label className="flex items-start gap-2 pt-1 text-xs text-[#6E391E] cursor-pointer">
+                    <label className="flex items-start gap-2.5 pt-1 min-h-[44px] py-2 text-xs text-[#6E391E] cursor-pointer">
                       <input
                         type="checkbox"
                         checked={confirmDifferentPerson}
@@ -903,7 +905,13 @@ export default function AddOrLinkCareeSheet({
                 ))}
               </div>
               <p className="text-xs text-[#4A6B82]">
-                已辨識區域：<strong className="font-bold">{detectedDistrict}</strong>（切至此成員時，慢箋／藥局將自動於地圖比對鄰近合作藥局）
+                {detectedDistrict ? (
+                  <>
+                    已辨識區域：<strong className="font-bold">{detectedDistrict}</strong>（切至此成員時，藥局地圖會自動比對鄰近合作藥局）
+                  </>
+                ) : (
+                  '輸入地址或點選上方行政區，即可自動比對鄰近合作藥局。'
+                )}
               </p>
             </div>
 
@@ -920,8 +928,8 @@ export default function AddOrLinkCareeSheet({
             ) : selectedCategory === 'ADULT' ? (
               <div className="rounded-2xl border border-[#C9D8E3] bg-[#EDF3F7]/70 p-3.5 space-y-2">
                 <p className="text-xs font-bold text-[#24313C]">自述資料確認模式</p>
-                <div className="flex flex-col gap-2 text-xs text-[#3C4A56]">
-                  <label className="flex items-center gap-2 cursor-pointer">
+                <div className="flex flex-col gap-1 text-xs text-[#3C4A56]">
+                  <label className="flex items-center gap-2.5 min-h-[44px] py-1.5 cursor-pointer">
                     <input
                       type="radio"
                       name="mgmtMode"
@@ -932,7 +940,7 @@ export default function AddOrLinkCareeSheet({
                     />
                     <span>須本人確認（家屬修改自述病史／過敏史時送交本人確認）</span>
                   </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
+                  <label className="flex items-center gap-2.5 min-h-[44px] py-1.5 cursor-pointer">
                     <input
                       type="radio"
                       name="mgmtMode"
@@ -944,7 +952,7 @@ export default function AddOrLinkCareeSheet({
                 </div>
               </div>
             ) : (
-              <label className="flex items-start gap-2.5 rounded-2xl border border-[#E5D3A3] bg-[#FBF5E4] p-3.5 text-xs text-[#5E4314] cursor-pointer">
+              <label className="flex items-start gap-2.5 min-h-[44px] rounded-2xl border border-[#E5D3A3] bg-[#FBF5E4] p-3.5 text-xs text-[#5E4314] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={newGuardianChecked}

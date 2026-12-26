@@ -42,6 +42,15 @@ export default function CloudAuthGate({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     resetMessages();
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('請輸入正確的 Email 帳號格式。');
+      return;
+    }
+    if (password.length < 8) {
+      setError('密碼長度需至少 8 個字元。');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetchWithTimeout(
@@ -88,6 +97,23 @@ export default function CloudAuthGate({
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     resetMessages();
+    if (!displayName.trim()) {
+      setError('請輸入顯示姓名。');
+      return;
+    }
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('請輸入正確的 Email 帳號格式。');
+      return;
+    }
+    if (password.length < 8) {
+      setError('密碼長度需至少 8 個字元，請再檢查一次。');
+      return;
+    }
+    if (registerMode === 'join' && !inviteCode.trim()) {
+      setError('請輸入帳號群組碼（FAM-...）。');
+      return;
+    }
     setSubmitting(true);
     try {
       const payload: Record<string, unknown> = {
@@ -228,7 +254,7 @@ export default function CloudAuthGate({
         )}
 
         {authTab === 'login' ? (
-          <form onSubmit={(e) => void handleLogin(e)} className="space-y-3.5">
+          <form noValidate onSubmit={(e) => void handleLogin(e)} className="space-y-3.5">
             <div className="space-y-1">
               <label
                 htmlFor="login-email"
@@ -297,7 +323,7 @@ export default function CloudAuthGate({
             </AccessibleButton>
           </form>
         ) : (
-          <form onSubmit={(e) => void handleRegister(e)} className="space-y-3">
+          <form noValidate onSubmit={(e) => void handleRegister(e)} className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"

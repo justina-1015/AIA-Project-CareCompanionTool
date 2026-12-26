@@ -212,10 +212,13 @@ html.dark-mode .bg-\[\#EBF8F6\]\/60,
 html.dark-mode .bg-\[\#EBF8F6\]\/70,
 html.dark-mode .bg-\[\#EBF8F6\]\/80,
 html.dark-mode .bg-\[\#E8F6F3\],
-html.dark-mode .bg-\[\#D1EFEA\],
-html.dark-mode .bg-\[\#D2EEEA\],
 html.dark-mode .bg-\[\#DDF2EE\] {
   background-color: #162e2c !important;
+}
+
+html.dark-mode .bg-\[\#D1EFEA\],
+html.dark-mode .bg-\[\#D2EEEA\] {
+  background-color: #1e3d39 !important;
 }
 
 html.dark-mode .bg-\[\#EDF3F7\],
@@ -478,6 +481,11 @@ html.dark-mode .bg-\[\#2A9D8F\] {
 html.dark-mode nav[aria-label="主要功能導覽列"] {
   background-color: #0e1015 !important;
   border-top-color: #262b38 !important;
+}
+
+/* Fix cream ring-offset edge on focus states in dark mode */
+html.dark-mode .focus-visible\:ring-offset-\[\#FFFBF7\]:focus-visible {
+  --tw-ring-offset-color: #14171f !important;
 }
 
 /* Gently dim OpenStreetMap tiles in dark mode so map isn't blinding */

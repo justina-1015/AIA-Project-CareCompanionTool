@@ -633,7 +633,7 @@ export default function CloudAccountSheet({
                         className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] px-3.5 min-h-[46px] text-sm text-[#2B2D42]"
                       />
                     </div>
-                    <label className="flex items-start gap-2.5 rounded-xl border border-[#F6D5BE] bg-[#FFF4EC]/70 p-3 cursor-pointer">
+                    <label className="flex items-start gap-2.5 min-h-[44px] rounded-xl border border-[#F6D5BE] bg-[#FFF4EC]/70 p-3 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={importDemoData}

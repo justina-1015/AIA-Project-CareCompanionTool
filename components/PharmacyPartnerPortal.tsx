@@ -963,7 +963,7 @@ export default function PharmacyPartnerPortal({
                           </div>
                         </div>
 
-                        <label className="flex items-start gap-2 rounded-2xl border border-[#C9D8E3] bg-[#EDF3F7]/70 p-3 text-xs text-[#2B4354] cursor-pointer">
+                        <label className="flex items-center gap-2.5 min-h-[44px] rounded-2xl border border-[#C9D8E3] bg-[#EDF3F7]/70 px-3.5 py-2.5 text-xs text-[#2B4354] cursor-pointer">
                           <input
                             type="checkbox"
                             checked={syncToCard}

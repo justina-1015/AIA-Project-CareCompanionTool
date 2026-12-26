@@ -11,7 +11,7 @@
 打造台灣跨代家庭的「**日常觀察 → 診前提問 → 3 步驟紀錄看診結果 → 一鍵分享家屬 → 慢箋領藥提醒**」一站式協作平台，並透過嚴格的零病史隱私防火牆，合規串聯台北市 12 行政區共 **17 家**社區健保藥局 B2B2C 服務。
 
 - **線上正式版（Cloudflare Workers + 雙隔離 D1）**：https://care-companion-tool.wangyuxiu233.workers.dev/
-- **產品規格文件**：[`PRD.md`](./PRD.md)（v1.9｜線上端點：`/api/docs/prd`）｜[`WBS.md`](./WBS.md)（v1.8）
+- **產品規格文件**：[`PRD.md`](./PRD.md)（v2.0｜線上端點：`/api/docs/prd`）｜[`WBS.md`](./WBS.md)（v1.9）
 
 ---
 
@@ -25,7 +25,8 @@
 - **健保慢箋 OCR ＋ 防重複領藥鎖**：拍照 OCR 解析處方箋，自動推算健保「提前 10 天」領藥區間與三次期程，內建 `expectedVersion` 樂觀鎖防重複領藥。
 - **自述病史本人雙向確認**：家屬代編成年人病史或過敏史時先存為草稿（精簡表單介面），須經就醫本人確認無誤後才正式生效。
 - **真實互動地圖、17 家合作藥局與一鍵領取優惠券**：整合 **Leaflet + OpenStreetMap** 真實地圖（免 API Key），涵蓋台北市全部 12 行政區共 **17 家**藥局與 **17 張獨立壓縮照片**（`71.2–152.4 KB`）；支援 Haversine 距離排序、選取態標籤防重疊、固定高度捲動列表、Google 地圖導航，以及「**一鍵領取全部優惠券**」（自動略過已領門市、每批 4 筆呼叫 API、單次寫入健康 D1 且通知不顯示優惠代碼）。*（目前藥局門市、優惠與知識庫皆為虛構示範資料）*
-- **全齡無障礙 ＋ 深色／明亮模式**：支援 360px 窄螢幕、一鍵「**高齡大字模式（Elder Mode）**」、一致化圓角／柔和陰影／`tabular-nums` 數字對齊／按壓回饋（`active:scale-[0.98]`）與全面 ≥ 44px 觸控熱區，以及「**深色／明亮模式（Dark / Bright Mode）**」（暖炭深色主題、防閃白腳本、裝置 `localStorage` 記憶，家庭端／藥局端／設定頁／登入頁皆可切換）。
+- **全齡無障礙 ＋ 深色／明亮模式**：支援 360px 窄螢幕（手機頂部列自動收納次要按鈕、月曆防裁切與滿高對話視窗）、一鍵「**高齡大字模式（Elder Mode）**」、一致化圓角／柔和陰影／`tabular-nums` 對齊／`active:scale-[0.98]` 回饋、`AccessibleBottomSheet` 焦點鎖定（Focus Trap）、全站表單 `htmlFor`/`id` 無障礙標籤與密碼顯示切換、全面 ≥ 44px 觸控熱區，以及「**深色／明亮模式（Dark / Bright Mode）**」（暖炭深色主題、完整透明度色階覆寫、QR／條碼 `.qr-light-surface` 豁免白底、防閃白腳本與裝置記憶）。
+- **韌性互動與白話回饋（UX 全面健檢修復）**：新增共用 `lib/fetch-utils.ts`（`fetchWithTimeout` 18–30 秒逾時保護與 `parseJsonSafe` 防 HTML 錯誤頁崩潰）；語音轉寫區分「網路逾時／內建瀏覽器（LINE、FB、IG）／麥克風權限被拒」三種引導與一鍵文字輸入；明確區分「**帳號群組碼（FAM-...）**」與「**單人共用碼（HJZ-...）**」；浮動 Toast 固定於底部導覽列上方（區分成功／警告／錯誤）並同步顯示雲端儲存重試列；看診「稍後補登（`DEFERRED`）」可隨時重新補填回診日、離開未存草稿具確認彈窗、藥局後台下架改用行內確認取代原生 `window.confirm`。
 - **前端效能最佳化（Code Splitting & Memoization）**：B2B 合作藥局端 `PharmacyPartnerPortal` 與 Leaflet 地圖採 `React.lazy` + `<Suspense>` 動態拆分（首次載入減少 `185.46 kB` JS / gzip `55.15 kB` 與 `10.30 kB` 地圖 CSS，並附等高骨架屏）；首頁月曆與慢箋日期索引、藥局排序與領券狀態改用 `useMemo` + `Map` $O(1)$ 查詢，雲端自動儲存 `JSON.stringify` 移入 `600ms` debounce 回呼內執行；共用純函式抽離至 `calendar-utils.ts` 與 `home-utils.ts`（**40/40** 單元測試通過）。
 
 ### 🏥 合作藥局端（B2B Partner Portal）
@@ -94,6 +95,7 @@
 │   └── ...                             # 其他表單、彈窗、優惠券與無障礙元件
 ├── lib/
 │   ├── calendar-utils.ts               # 17 家藥局座標、距離格式、月曆與慢箋日期索引純函式
+│   ├── fetch-utils.ts                  # 共用請求逾時控制（AbortController）與安全 JSON 解析
 │   ├── gemini.ts                       # Gemini 多模型降級、端點備援與逾時控制
 │   ├── health-auth.ts / health-db.ts   # [Workers] PBKDF2 驗證、Session 與健康 D1 操作層
 │   ├── home-utils.ts                   # 首頁排序分區、未讀計算與刪除看診清理純函式
@@ -105,7 +107,7 @@
 │   └── test-personas.ts                # 5 組角色權限設定（4 位家庭端＋1 位藥師）
 ├── migrations/ & migrations-health/    # [Workers] 雙 D1 資料庫結構與 17 家藥局種子 SQL
 ├── public/images/                      # App Icon 與 17 張已壓縮台北市社區藥局情境圖檔
-├── PRD.md / WBS.md                     # 產品需求規格書（v1.9）與工作分解結構（v1.8）
+├── PRD.md / WBS.md                     # 產品需求規格書（v2.0）與工作分解結構（v1.9）
 └── server.js                           # Node / Cloud Run Standalone 啟動器
 ```
 
