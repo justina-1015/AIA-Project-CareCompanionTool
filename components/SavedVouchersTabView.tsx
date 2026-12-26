@@ -53,20 +53,27 @@ export default function SavedVouchersTabView({
     );
   }
 
+  const sortedCoupons = [...claimedCoupons].sort((a, b) => {
+    if (a.status === b.status) return b.claimedAt.localeCompare(a.claimedAt);
+    return a.status === 'ACTIVE' ? -1 : 1;
+  });
+  const activeCount = claimedCoupons.filter((c) => c.status === 'ACTIVE').length;
+  const redeemedCount = claimedCoupons.length - activeCount;
+
   return (
     <section aria-label="已存優惠券" className="space-y-3.5">
       <div className="flex items-center justify-between gap-2 px-1">
         <h2 className="text-sm font-extrabold text-[#2B2D42] flex items-center gap-1.5">
           <Ticket className="h-4 w-4 text-[#E07A38] shrink-0" />
-          <span>已存優惠券（QR / 條碼）</span>
+          <span>已存優惠券</span>
         </h2>
         <span className="text-xs font-bold text-[#1F7A6F] tabular-nums">
-          共 {claimedCoupons.length} 張
+          可用 {activeCount} 張{redeemedCount > 0 ? ` · 已使用 ${redeemedCount} 張` : ''}
         </span>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5">
-        {claimedCoupons.map((coupon) => (
+        {sortedCoupons.map((coupon) => (
           <CouponCodeDisplay
             key={coupon.attributionId}
             coupon={coupon}

@@ -133,17 +133,17 @@ export default function SimulatedPharmacyMap({
             onSelectPharmacy={onSelectPharmacy}
           />
           {activeEntry && googleMapsUrl && (
-            <div className="border-t border-[#EFE6DD] bg-[#FFFBF7] px-4 py-2.5 flex items-center justify-between gap-3">
-              <p className="text-xs font-semibold text-[#5B6874] truncate">
+            <div className="border-t border-[#EFE6DD] bg-[#FFFBF7] px-4 py-2.5 pr-16 md:pr-4 flex flex-col items-start gap-1">
+              <p className="text-xs font-semibold text-[#5B6874] break-words w-full">
                 {activeEntry.pharmacy.address}
               </p>
               <a
                 href={googleMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#1F7A6F] hover:text-[#2B2D42] whitespace-nowrap shrink-0 min-h-[32px]"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#1F7A6F] hover:text-[#2B2D42] whitespace-nowrap shrink-0 min-h-[28px]"
               >
-                <span>開啟導航</span>
+                <span>在 Google 地圖開啟導航</span>
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" />
               </a>
             </div>

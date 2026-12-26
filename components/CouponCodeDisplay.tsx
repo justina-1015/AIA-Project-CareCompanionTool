@@ -241,7 +241,7 @@ export default function CouponCodeDisplay({
             onClick={() => setExpanded(true)}
           >
             <Maximize2 className="h-4 w-4" />
-            <span>放大出示給藥師掃描</span>
+            <span>放大出示掃描</span>
           </AccessibleButton>
           <AccessibleButton
             type="button"
@@ -253,12 +253,12 @@ export default function CouponCodeDisplay({
             {copied ? (
               <>
                 <Check className="h-4 w-4 text-[#4A6B82]" />
-                <span>已複製代碼</span>
+                <span>已複製</span>
               </>
             ) : (
               <>
                 <Copy className="h-4 w-4" />
-                <span>複製文字代碼</span>
+                <span>複製序號</span>
               </>
             )}
           </AccessibleButton>

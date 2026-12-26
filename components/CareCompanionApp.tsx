@@ -1577,50 +1577,54 @@ export default function CareCompanionApp() {
 
       <AccessibleBottomSheet
         open={showAppSettingsSheet}
-        title={isPharmacyPartner ? '藥局端顯示與系統設定' : '功能設定與個人資料'}
+        title={isPharmacyPartner ? '顯示與帳號設定' : '設定'}
         subtitle={
           isPharmacyPartner
-            ? '調整顯示字級與帳號切換'
-            : '調整顯示字級、健康與過敏史及家庭成員管理'
+            ? '調整字級與切換帳號'
+            : '調整字級、家人檔案與帳號'
         }
         onClose={() => setShowAppSettingsSheet(false)}
       >
-        <div className="space-y-3.5">
-          {/* 1. 友善大字模式 (Moved cleanly inside Settings instead of cluttering top bar) */}
-          <button
-            type="button"
-            onClick={() => setElderMode((v) => !v)}
-            className={`w-full flex items-center justify-between px-4 min-h-[54px] rounded-2xl text-sm font-bold border transition-colors ${
-              elderMode
-                ? 'border-[#2A9D8F] bg-[#EBF8F6] text-[#1F7A6F]'
-                : 'border-[#EFE6DD] bg-[#FFFFFF] text-[#2B2D42]'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2.5">
-              <Accessibility className="h-5 w-5 text-[#2A9D8F] shrink-0" />
-              <span>友善大字模式</span>
-            </span>
-            <span className="text-xs font-bold shrink-0">
-              {elderMode ? '已開啟' : '關閉'}
-            </span>
-          </button>
+        <div className="space-y-4">
+          {/* 1. 顯示設定 */}
+          <div className="space-y-2">
+            <p className="text-xs font-bold text-[#6B7280] px-1">顯示設定</p>
+            <button
+              type="button"
+              onClick={() => setElderMode((v) => !v)}
+              className={`w-full flex items-center justify-between px-4 min-h-[54px] rounded-2xl text-sm font-bold border transition-colors ${
+                elderMode
+                  ? 'border-[#2A9D8F] bg-[#EBF8F6] text-[#1F7A6F]'
+                  : 'border-[#EFE6DD] bg-[#FFFFFF] text-[#2B2D42]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <Accessibility className="h-5 w-5 text-[#2A9D8F] shrink-0" />
+                <span>友善大字模式</span>
+              </span>
+              <span className="text-xs font-bold shrink-0">
+                {elderMode ? '已開啟' : '關閉'}
+              </span>
+            </button>
+          </div>
 
-          {/* 2. Self-Reported Medical History & Allergies Editor (Consumer only, low-frequency setting!) */}
+          {/* 2. 家人檔案管理 */}
           {!isPharmacyPartner && activeCaree && (
-            <>
+            <div className="space-y-2 pt-2 border-t border-[#EFE6DD]">
+              <p className="text-xs font-bold text-[#6B7280] px-1">
+                家人檔案管理（{activeCaree.nickname}）
+              </p>
               <button
                 type="button"
                 onClick={() => {
                   setShowAppSettingsSheet(false);
                   setSelfReportedEditorCareeId(activeCaree.careeId);
                 }}
-                className="w-full flex items-center justify-between px-4 min-h-[56px] rounded-2xl text-sm font-bold border border-[#F6D5BE] bg-[#FFF4EC] text-[#C05621] hover:bg-[#FFEAD9] transition-colors text-left"
+                className="w-full flex items-center justify-between px-4 min-h-[54px] rounded-2xl text-sm font-bold border border-[#F6D5BE] bg-[#FFF4EC] text-[#C05621] hover:bg-[#FFEAD9] transition-colors text-left"
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
                   <FileHeart className="h-5 w-5 text-[#E07A38] shrink-0" />
-                  <span className="truncate">
-                    修改自述病史與過敏史（{activeCaree.nickname}）
-                  </span>
+                  <span className="truncate">健康與過敏史</span>
                 </span>
                 <span className="text-xs font-bold shrink-0 text-[#C05621]">
                   編輯
@@ -1637,9 +1641,7 @@ export default function CareCompanionApp() {
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
                   <UserCog className="h-5 w-5 text-[#2A9D8F] shrink-0" />
-                  <span className="truncate">
-                    管理被照護者・邀請碼／取消追蹤（{activeCaree.nickname}）
-                  </span>
+                  <span className="truncate">管理成員與邀請碼</span>
                 </span>
                 <span className="text-xs font-bold shrink-0 text-[#1F7A6F]">
                   管理
@@ -1650,28 +1652,26 @@ export default function CareCompanionApp() {
                 type="button"
                 onClick={() => {
                   setShowAppSettingsSheet(false);
-                  setRecordsSubTab('helper');
-                  handleNavigateTab('records');
+                  setAddCareeInitialMode('create');
+                  setShowAddCareeModal(true);
                 }}
                 className="w-full flex items-center justify-between px-4 min-h-[54px] rounded-2xl text-sm font-bold border border-[#EFE6DD] bg-[#FFFFFF] text-[#2B2D42] hover:bg-[#FFFBF7] transition-colors text-left"
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <MessageCircleHeart className="h-5 w-5 text-[#2A9D8F] shrink-0" />
-                  <span className="truncate">
-                    日常紀錄與國台語語音（{activeCaree.nickname}）
-                  </span>
+                  <Plus className="h-5 w-5 text-[#E07A38] shrink-0" />
+                  <span className="truncate">新增家人檔案</span>
                 </span>
-                <span className="text-xs font-bold shrink-0 text-[#2A9D8F]">
-                  前往
+                <span className="text-xs font-bold shrink-0 text-[#6B7280]">
+                  新增
                 </span>
               </button>
-            </>
+            </div>
           )}
 
-          {/* 3. Account Switcher Section */}
+          {/* 3. 帳號（保留 AI Studio 單機角色切換） */}
           <div className="space-y-2 pt-2 border-t border-[#EFE6DD]">
-            <label className="block text-sm font-bold text-[#2B2D42] break-words whitespace-normal">
-              切換操作帳號（目前：{activePersona.name}）
+            <label className="block text-xs font-bold text-[#6B7280] px-1 break-words whitespace-normal">
+              帳號（目前：{activePersona.name}）
             </label>
             <select
               value={currentUserId}
@@ -1699,23 +1699,6 @@ export default function CareCompanionApp() {
             <Users className="h-4 w-4 shrink-0" />
             <span>切換帳號與新增使用者</span>
           </AccessibleButton>
-
-          {!isPharmacyPartner && (
-            <AccessibleButton
-              type="button"
-              variant="blue"
-              fullWidth
-              elderMode={elderMode}
-              onClick={() => {
-                setShowAppSettingsSheet(false);
-                setAddCareeInitialMode('create');
-                setShowAddCareeModal(true);
-              }}
-            >
-              <Plus className="h-4 w-4 shrink-0" />
-              <span>新增我自己（本人）或家人檔案</span>
-            </AccessibleButton>
-          )}
 
           <button
             type="button"
@@ -2145,7 +2128,7 @@ export default function CareCompanionApp() {
                           return exists ? prev : [scopedAttr, ...prev];
                         });
                         showToast(
-                          `已領取優惠券 ${scopedAttr.couponCode}，已存入「已存優惠券」！`
+                          '已領取優惠券，已存入「已存優惠券」！'
                         );
                       }}
                     />
@@ -2272,7 +2255,7 @@ export default function CareCompanionApp() {
                     }}
                   >
                     <FileHeart className="h-4 w-4 text-[#E07A38] shrink-0" />
-                    <span>修改健康與過敏史</span>
+                    <span>健康與過敏史</span>
                   </AccessibleButton>
 
                   <AccessibleButton
@@ -2287,7 +2270,7 @@ export default function CareCompanionApp() {
                     }}
                   >
                     <UserCog className="h-4 w-4 text-[#2A9D8F] shrink-0" />
-                    <span>邀請家人協作</span>
+                    <span>管理成員與邀請碼</span>
                   </AccessibleButton>
                 </div>
               )}

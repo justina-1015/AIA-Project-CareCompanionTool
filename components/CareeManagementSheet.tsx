@@ -78,20 +78,12 @@ export default function CareeManagementSheet({
     caree.generalDemographics.birthYear,
     todayDate
   );
-  const isSenior = age >= 65;
-  const birthDisplay = (
-    caree.generalDemographics.birthDate || `${caree.generalDemographics.birthYear}`
-  ).replaceAll('-', '/');
 
   return (
     <AccessibleBottomSheet
       open={open}
-      title={`管理被照護者：${caree.nickname}`}
-      subtitle={`${caree.displayName} · 生日 ${birthDisplay}（實歲 ${age} 歲${
-        isSenior ? ' · 長者註記' : ''
-      }）· 居住地址：${
-        caree.generalDemographics.address || caree.generalDemographics.district
-      }`}
+      title={`管理成員與檔案：${caree.nickname}`}
+      subtitle={`${caree.displayName} · ${age} 歲 · ${caree.generalDemographics.district}`}
       onClose={handleClose}
     >
       <div className="space-y-4">
@@ -101,10 +93,10 @@ export default function CareeManagementSheet({
             <div className="space-y-0.5">
               <p className="text-sm font-extrabold text-[#2B4354] flex items-center gap-1.5">
                 <KeyRound className="h-4 w-4 text-[#4A6B82]" />
-                <span>專屬家庭照護邀請碼</span>
+                <span>家人共用檔案碼</span>
               </p>
               <p className="text-xs text-[#4A5763] leading-relaxed">
-                其他家人加入時輸入此邀請碼，系統即可確認為同一位被照護者並直接共用歷史紀錄，避免重複建檔。
+                若家人已建好帳號，可輸入此代碼串連共用同一份檔案。若對方尚未加入家庭帳號，請改到頂部雲端圖示複製「家庭群組邀請碼」。
               </p>
             </div>
           </div>
