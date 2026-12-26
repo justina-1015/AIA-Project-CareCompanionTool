@@ -23,6 +23,10 @@ export default defineConfig({
         id: "edad703f-3c3b-44ac-a8eb-056fd4efd114",
         name: "care-companion-commerce-db",
       }),
+      HEALTH_DB: bindings.d1({
+        id: "1cad9053-841c-4968-ae27-5b5b8949fda6",
+        name: "care-companion-health-db",
+      }),
     },
   }),
 });

@@ -7,6 +7,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  Cloud,
   FileHeart,
   KeyRound,
   MessageCircleHeart,
@@ -34,7 +35,12 @@ import FamilyActivityTab from './FamilyActivityTab';
 import PrescriptionsTab from './PrescriptionsTab';
 import PharmacyPartnerPortal from './PharmacyPartnerPortal';
 import PersonaSwitcherSheet from './PersonaSwitcherSheet';
+import CloudAccountSheet, { type ActiveCloudSession } from './CloudAccountSheet';
 import FloatingPharmacyHelper from './FloatingPharmacyHelper';
+import type {
+  CloudFamilyBundle,
+  CloudFamilyStatePayload,
+} from '@/lib/health-db';
 import {
   AccessibleBottomSheet,
   AccessibleButton,
@@ -154,6 +160,17 @@ export default function CareCompanionApp() {
   const [addCareeInitialMode, setAddCareeInitialMode] = useState<'create' | 'link'>('create');
   const [managingCareeId, setManagingCareeId] = useState<string | null>(null);
   const [showAppSettingsSheet, setShowAppSettingsSheet] = useState(false);
+  const [showCloudAccountSheet, setShowCloudAccountSheet] = useState(false);
+  const [cloudSession, setCloudSession] = useState<ActiveCloudSession | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'error'
+  >('idle');
+  const cloudReadyRef = useRef(false);
+  const cloudVersionRef = useRef(1);
+  const cloudSavingRef = useRef(false);
+  const cloudDirtyRef = useRef(false);
+  const skipNextCloudSaveRef = useRef(false);
+  const latestCloudPayloadRef = useRef<CloudFamilyStatePayload | null>(null);
   const [simulatedToday, setSimulatedToday] = useState<string>(() =>
     getTodayDateStr()
   );
@@ -237,62 +254,267 @@ export default function CareCompanionApp() {
     };
   }, [elderMode]);
 
-  // Load persisted or seed data via dedicated storage module
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const persisted = loadPersistedAppState();
-      if (persisted) {
-        setCarees(persisted.carees);
-        setActiveCareeId(persisted.activeCareeId ?? persisted.carees[0].careeId);
-        setObservations(persisted.observations);
-        setVisits(persisted.visits);
-        setPrescriptions(persisted.prescriptions);
-        setNotifications(persisted.notifications);
-        setClaimedCoupons(persisted.claimedCoupons);
-        setOfflineQueue(persisted.offlineQueue);
-        setCustomCaregivers(persisted.customCaregivers);
-        setCustomPersonas(persisted.customPersonas);
-        setChecklistProgress(persisted.checklistProgress);
+  const restoreLocalDemoState = useCallback(() => {
+    const persisted = loadPersistedAppState();
+    if (persisted) {
+      setCarees(persisted.carees);
+      setActiveCareeId(persisted.activeCareeId ?? persisted.carees[0].careeId);
+      setObservations(persisted.observations);
+      setVisits(persisted.visits);
+      setPrescriptions(persisted.prescriptions);
+      setNotifications(persisted.notifications);
+      setClaimedCoupons(persisted.claimedCoupons);
+      setOfflineQueue(persisted.offlineQueue);
+      setCustomCaregivers(persisted.customCaregivers);
+      setCustomPersonas(persisted.customPersonas);
+      setChecklistProgress(persisted.checklistProgress);
 
-        const availablePersonas = [...persisted.customPersonas, ...TEST_PERSONAS];
-        const matchedPersona = persisted.activePersonaId
-          ? availablePersonas.find((p) => p.personaId === persisted.activePersonaId)
-          : undefined;
-        if (matchedPersona) {
-          setActivePersonaId(matchedPersona.personaId);
-          setCurrentUserId(matchedPersona.linkedUserId);
-        } else if (persisted.currentUserId) {
-          setCurrentUserId(persisted.currentUserId);
+      const availablePersonas = [...persisted.customPersonas, ...TEST_PERSONAS];
+      const matchedPersona = persisted.activePersonaId
+        ? availablePersonas.find((p) => p.personaId === persisted.activePersonaId)
+        : undefined;
+      if (matchedPersona) {
+        setActivePersonaId(matchedPersona.personaId);
+        setCurrentUserId(matchedPersona.linkedUserId);
+      } else if (persisted.currentUserId) {
+        setCurrentUserId(persisted.currentUserId);
+      }
+
+      if (typeof persisted.elderMode === 'boolean') {
+        setElderMode(persisted.elderMode);
+      }
+      return;
+    }
+
+    const seed = createSeedData();
+    const today = getTodayDateStr();
+    const reconciledSeedCarees = seed.carees.map((c) =>
+      reconcileCareeSeniorStatus(c, today)
+    );
+    setCarees(reconciledSeedCarees);
+    setActiveCareeId(reconciledSeedCarees[0].careeId);
+    setObservations(seed.observations);
+    setVisits(seed.visits);
+    setPrescriptions(seed.prescriptions);
+    setNotifications(seed.notifications);
+    setClaimedCoupons(seed.claimedCoupons);
+    setActivePersonaId(TEST_PERSONAS[0].personaId);
+    setCurrentUserId(SEED_CAREGIVERS[0].userId);
+    setElderMode(false);
+  }, []);
+
+  const applyCloudBundle = useCallback((bundle: CloudFamilyBundle) => {
+    skipNextCloudSaveRef.current = true;
+    cloudReadyRef.current = false;
+    cloudVersionRef.current = bundle.version;
+    cloudDirtyRef.current = false;
+
+    const nextCarees = bundle.state.carees ?? [];
+    setCarees(nextCarees);
+    setActiveCareeId(bundle.state.activeCareeId ?? nextCarees[0]?.careeId ?? '');
+    setObservations(bundle.state.observations ?? []);
+    setVisits(bundle.state.visits ?? []);
+    setPrescriptions(bundle.state.prescriptions ?? []);
+    setNotifications(bundle.state.notifications ?? []);
+    setClaimedCoupons(bundle.state.claimedCoupons ?? []);
+    if (typeof bundle.state.elderMode === 'boolean') {
+      setElderMode(bundle.state.elderMode);
+    }
+    setCurrentUserId(bundle.user.userId);
+    setSelectedVisitId(null);
+    setActiveTab('home');
+    setCloudSession({
+      user: bundle.user,
+      family: bundle.family,
+      members: bundle.members,
+      version: bundle.version,
+      updatedAt: bundle.updatedAt,
+      updatedByName: bundle.updatedByName,
+    });
+    setCloudSyncStatus('saved');
+    window.setTimeout(() => {
+      cloudReadyRef.current = true;
+    }, 0);
+  }, []);
+
+  const flushCloudStateSave = useCallback(async () => {
+    if (!cloudReadyRef.current || !latestCloudPayloadRef.current) return;
+    if (cloudSavingRef.current) {
+      cloudDirtyRef.current = true;
+      return;
+    }
+
+    cloudSavingRef.current = true;
+    setCloudSyncStatus('saving');
+    try {
+      const payloadToSave = latestCloudPayloadRef.current;
+      const res = await fetch('/api/v1/family/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          state: payloadToSave,
+          expectedVersion: cloudVersionRef.current,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        saved?: boolean;
+        conflict?: boolean;
+        version?: number;
+        updatedAt?: string;
+        updatedByName?: string;
+        state?: CloudFamilyStatePayload;
+        error?: string;
+      };
+
+      if (res.status === 409 && data.conflict && data.state && data.version) {
+        skipNextCloudSaveRef.current = true;
+        cloudVersionRef.current = data.version;
+        cloudDirtyRef.current = false;
+        const latestCarees = data.state.carees ?? [];
+        setCarees(latestCarees);
+        setActiveCareeId(
+          data.state.activeCareeId ?? latestCarees[0]?.careeId ?? ''
+        );
+        setObservations(data.state.observations ?? []);
+        setVisits(data.state.visits ?? []);
+        setPrescriptions(data.state.prescriptions ?? []);
+        setNotifications(data.state.notifications ?? []);
+        setClaimedCoupons(data.state.claimedCoupons ?? []);
+        if (typeof data.state.elderMode === 'boolean') {
+          setElderMode(data.state.elderMode);
         }
-
-        if (typeof persisted.elderMode === 'boolean') {
-          setElderMode(persisted.elderMode);
-        }
-
-        setHydrated(true);
+        setCloudSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                version: data.version!,
+                updatedAt: data.updatedAt ?? new Date().toISOString(),
+                updatedByName: data.updatedByName ?? prev.updatedByName,
+              }
+            : prev
+        );
+        setCloudSyncStatus('saved');
+        showToast('偵測到其他家人剛更新資料，已自動為您載入最新雲端版本。');
         return;
       }
 
-      const seed = createSeedData();
-      const today = getTodayDateStr();
-      const reconciledSeedCarees = seed.carees.map((c) =>
-        reconcileCareeSeniorStatus(c, today)
-      );
-      setCarees(reconciledSeedCarees);
-      setActiveCareeId(reconciledSeedCarees[0].careeId);
-      setObservations(seed.observations);
-      setVisits(seed.visits);
-      setPrescriptions(seed.prescriptions);
-      setNotifications(seed.notifications);
-      setClaimedCoupons(seed.claimedCoupons);
-      setHydrated(true);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+      if (!res.ok || !data.saved || !data.version) {
+        setCloudSyncStatus('error');
+        return;
+      }
 
-  // Save complete state (domain data + active persona/caree/elderMode) to localStorage
+      cloudVersionRef.current = data.version;
+      setCloudSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              version: data.version!,
+              updatedAt: data.updatedAt ?? new Date().toISOString(),
+              updatedByName: data.updatedByName ?? prev.updatedByName,
+            }
+          : prev
+      );
+      setCloudSyncStatus('saved');
+    } catch {
+      setCloudSyncStatus('error');
+    } finally {
+      cloudSavingRef.current = false;
+      if (cloudDirtyRef.current) {
+        cloudDirtyRef.current = false;
+        void flushCloudStateSave();
+      }
+    }
+  }, [showToast]);
+
+  const refreshCloudFamily = useCallback(async () => {
+    const res = await fetch('/api/v1/family/state', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      throw new Error('Failed to refresh cloud family state.');
+    }
+    const bundle = (await res.json()) as CloudFamilyBundle;
+    applyCloudBundle(bundle);
+    showToast('已同步最新雲端家庭資料。');
+  }, [applyCloudBundle, showToast]);
+
+  const handleLogoutCloud = useCallback(async () => {
+    await fetch('/api/v1/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+    cloudReadyRef.current = false;
+    cloudDirtyRef.current = false;
+    skipNextCloudSaveRef.current = true;
+    setCloudSession(null);
+    setCloudSyncStatus('idle');
+    restoreLocalDemoState();
+    showToast('已登出家庭雲端帳號，切回本機示範模式。');
+  }, [restoreLocalDemoState, showToast]);
+
+  const getCurrentDemoSnapshot = useCallback((): CloudFamilyStatePayload => ({
+    carees,
+    observations,
+    visits,
+    prescriptions,
+    notifications,
+    claimedCoupons,
+    activeCareeId,
+    elderMode,
+  }), [
+    carees,
+    observations,
+    visits,
+    prescriptions,
+    notifications,
+    claimedCoupons,
+    activeCareeId,
+    elderMode,
+  ]);
+
+  // Load persisted/seed demo state, then check if an authenticated cloud session exists
   useEffect(() => {
-    if (!hydrated) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      restoreLocalDemoState();
+      setHydrated(true);
+
+      void (async () => {
+        try {
+          const meRes = await fetch('/api/v1/auth/me', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
+          if (!meRes.ok || cancelled) return;
+          const meData = (await meRes.json()) as { authenticated?: boolean };
+          if (!meData.authenticated || cancelled) return;
+
+          const stateRes = await fetch('/api/v1/family/state', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
+          if (!stateRes.ok || cancelled) return;
+          const bundle = (await stateRes.json()) as CloudFamilyBundle;
+          if (!cancelled) {
+            applyCloudBundle(bundle);
+          }
+        } catch {
+          // Stay in local demo mode if session probe fails
+        }
+      })();
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [restoreLocalDemoState, applyCloudBundle]);
+
+  // Save Demo state to localStorage ONLY when NOT signed in to a cloud account
+  useEffect(() => {
+    if (!hydrated || cloudSession) return;
     savePersistedAppState({
       carees,
       observations,
@@ -311,6 +533,7 @@ export default function CareCompanionApp() {
     });
   }, [
     hydrated,
+    cloudSession,
     carees,
     observations,
     visits,
@@ -325,6 +548,43 @@ export default function CareCompanionApp() {
     currentUserId,
     activeCareeId,
     elderMode,
+  ]);
+
+  // Debounced sync to care-companion-health-db when authenticated
+  useEffect(() => {
+    if (!hydrated || !cloudSession) return;
+    latestCloudPayloadRef.current = {
+      carees,
+      observations,
+      visits,
+      prescriptions,
+      notifications,
+      claimedCoupons,
+      activeCareeId,
+      elderMode,
+    };
+    if (skipNextCloudSaveRef.current) {
+      skipNextCloudSaveRef.current = false;
+      return;
+    }
+    if (!cloudReadyRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      void flushCloudStateSave();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    hydrated,
+    cloudSession,
+    carees,
+    observations,
+    visits,
+    prescriptions,
+    notifications,
+    claimedCoupons,
+    activeCareeId,
+    elderMode,
+    flushCloudStateSave,
   ]);
 
   const flushOfflineQueue = useCallback(async () => {
@@ -445,14 +705,32 @@ export default function CareCompanionApp() {
     }
   }, [isOffline, offlineQueue.length, hydrated, flushOfflineQueue]);
 
-  const allCaregivers: CaregiverMember[] = [
-    ...SEED_CAREGIVERS,
-    ...customCaregivers,
-  ];
+  const cloudCaregivers: CaregiverMember[] = cloudSession
+    ? cloudSession.members.map((m) => ({
+        userId: m.userId,
+        displayName: m.displayName,
+        realName: m.displayName,
+        relationLabel:
+          m.role === 'PRIMARY_CAREGIVER'
+            ? '主照顧者'
+            : m.role === 'SELF_CAREE'
+              ? '就醫本人'
+              : m.role === 'GRANDPARENT_CO_CAREGIVER'
+                ? '長輩協作'
+                : '共同照顧者',
+        role: m.role,
+      }))
+    : [];
+
+  const allCaregivers: CaregiverMember[] = cloudSession
+    ? cloudCaregivers
+    : [...SEED_CAREGIVERS, ...customCaregivers];
   const allPersonas: TestPersona[] = [...customPersonas, ...TEST_PERSONAS];
 
   const currentUser: CaregiverMember =
-    allCaregivers.find((c) => c.userId === currentUserId) ?? SEED_CAREGIVERS[0];
+    allCaregivers.find((c) => c.userId === currentUserId) ??
+    allCaregivers[0] ??
+    SEED_CAREGIVERS[0];
 
   const activePersona: TestPersona =
     allPersonas.find((p) => p.personaId === activePersonaId) ?? TEST_PERSONAS[0];
@@ -463,12 +741,14 @@ export default function CareCompanionApp() {
     reconcileCareeSeniorStatus(c, simulatedToday)
   );
 
-  const visibleCarees: Caree[] = reconciledCarees.filter((c) =>
-    Array.isArray(c.authorizedUserIds)
-      ? c.authorizedUserIds.includes(currentUser.userId)
-      : activePersona.visibleCareeIds.includes(c.careeId) ||
-        c.createdByUserId === currentUser.userId
-  );
+  const visibleCarees: Caree[] = cloudSession
+    ? reconciledCarees
+    : reconciledCarees.filter((c) =>
+        Array.isArray(c.authorizedUserIds)
+          ? c.authorizedUserIds.includes(currentUser.userId)
+          : activePersona.visibleCareeIds.includes(c.careeId) ||
+            c.createdByUserId === currentUser.userId
+      );
 
   const activeCaree: Caree | null =
     visibleCarees.find((c) => c.careeId === activeCareeId) ??
@@ -486,8 +766,9 @@ export default function CareCompanionApp() {
   );
 
   const isPharmacyPartner =
-    activePersona.portalRole === 'PHARMACY_PARTNER' ||
-    currentUser.role === 'PHARMACY_PARTNER';
+    !cloudSession &&
+    (activePersona.portalRole === 'PHARMACY_PARTNER' ||
+      currentUser.role === 'PHARMACY_PARTNER');
 
   const handleApplyPersona = (persona: TestPersona) => {
     setActivePersonaId(persona.personaId);
@@ -1568,6 +1849,20 @@ export default function CareCompanionApp() {
 
   const sharedOverlaySheets = (
     <>
+      <CloudAccountSheet
+        open={showCloudAccountSheet}
+        onClose={() => setShowCloudAccountSheet(false)}
+        session={cloudSession}
+        syncStatus={cloudSyncStatus}
+        elderMode={elderMode}
+        getCurrentDemoSnapshot={getCurrentDemoSnapshot}
+        onAuthenticated={(bundle) => {
+          applyCloudBundle(bundle);
+          showToast(`已登入家庭帳號「${bundle.user.displayName}」，雲端同步已啟用！`);
+        }}
+        onRefreshCloud={refreshCloudFamily}
+        onLogout={handleLogoutCloud}
+      />
       <PersonaSwitcherSheet
         open={showPersonaSheet}
         activePersonaId={activePersonaId}
@@ -1947,13 +2242,49 @@ export default function CareCompanionApp() {
               </span>
             </button>
 
+            {/* Button 2.5: 家庭雲端帳號同步按鈕 */}
+            <button
+              type="button"
+              data-testid="header-cloud-account-btn"
+              onClick={() => setShowCloudAccountSheet(true)}
+              aria-label={
+                cloudSession
+                  ? `雲端同步中：${cloudSession.user.displayName}（點擊管理家庭帳號）`
+                  : '登入家庭帳號啟用雲端同步'
+              }
+              title={
+                cloudSession
+                  ? `雲端同步中：${cloudSession.user.displayName}（v${cloudSession.version}）`
+                  : '目前為示範模式｜點擊登入家庭帳號啟用雲端同步'
+              }
+              className={`inline-flex items-center justify-center rounded-xl min-h-[44px] min-w-[40px] sm:min-w-[44px] shrink-0 transition-colors active:scale-95 ${
+                cloudSession
+                  ? 'bg-[#EBF8F6] text-[#1F7A6F] border border-[#BBE5DF]'
+                  : 'text-[#6B7280] hover:text-[#2B2D42] hover:bg-[#F5EDE4]'
+              }`}
+            >
+              <Cloud className="h-5 w-5" aria-hidden="true" />
+            </button>
+
             {/* Button 3: 低調的切換帳號小圖示按鈕 */}
             <button
               type="button"
               data-testid="header-demo-role-btn"
-              onClick={() => setShowPersonaSheet(true)}
-              aria-label={`切換帳號（目前：${activePersona.name}）`}
-              title={`切換帳號（目前：${activePersona.name}）`}
+              onClick={() =>
+                cloudSession
+                  ? setShowCloudAccountSheet(true)
+                  : setShowPersonaSheet(true)
+              }
+              aria-label={
+                cloudSession
+                  ? `管理雲端帳號（${cloudSession.user.displayName}）`
+                  : `切換帳號（目前：${activePersona.name}）`
+              }
+              title={
+                cloudSession
+                  ? `管理雲端帳號（${cloudSession.user.displayName}）`
+                  : `切換帳號（目前：${activePersona.name}）`
+              }
               className="inline-flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#2B2D42] hover:bg-[#F5EDE4] min-h-[44px] min-w-[40px] sm:min-w-[44px] shrink-0 transition-colors active:scale-95"
             >
               <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />

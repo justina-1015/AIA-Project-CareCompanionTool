@@ -1,0 +1,647 @@
+import {
+  SESSION_TTL_SECONDS,
+  generateInviteCode,
+  generateSessionToken,
+  getHealthDb,
+  hashPassword,
+  sha256Hex,
+  verifyPassword,
+  type FamilyMemberRole,
+} from './health-auth';
+import type {
+  Caree,
+  ClaimedAttribution,
+  DailyObservation,
+  FamilyNotification,
+  Prescription,
+  VisitSchedule,
+} from './types';
+
+/**
+ * 家庭健康與帳號雲端資料庫操作層（Cloudflare D1: env.HEALTH_DB）
+ * 與 care-companion-commerce-db 實體隔離，所有查詢嚴格綁定 session.familyId。
+ */
+
+export interface CloudFamilyStatePayload {
+  carees: Caree[];
+  observations: DailyObservation[];
+  visits: VisitSchedule[];
+  prescriptions: Prescription[];
+  notifications: FamilyNotification[];
+  claimedCoupons: ClaimedAttribution[];
+  activeCareeId?: string;
+  elderMode?: boolean;
+}
+
+export interface CloudFamilyMember {
+  userId: string;
+  displayName: string;
+  role: FamilyMemberRole;
+  createdAt: string;
+}
+
+export interface CloudUserInfo {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: FamilyMemberRole;
+}
+
+export interface CloudFamilyInfo {
+  familyId: string;
+  name: string;
+  inviteCode: string;
+}
+
+export interface CloudFamilyBundle {
+  user: CloudUserInfo;
+  family: CloudFamilyInfo;
+  members: CloudFamilyMember[];
+  state: CloudFamilyStatePayload;
+  version: number;
+  updatedAt: string;
+  updatedByName: string;
+}
+
+interface UserAuthRow {
+  user_id: string;
+  email: string;
+  display_name: string;
+  password_hash: string;
+  password_salt: string;
+  password_iterations: number;
+  family_id: string;
+  family_name: string;
+  invite_code: string;
+  role: FamilyMemberRole;
+}
+
+interface FamilyRow {
+  family_id: string;
+  name: string;
+  invite_code: string;
+}
+
+interface MemberRow {
+  user_id: string;
+  display_name: string;
+  role: FamilyMemberRole;
+  created_at: string;
+}
+
+interface FamilyStateRow {
+  family_id: string;
+  state_json: string;
+  version: number;
+  updated_by_user_id: string;
+  updated_by_name: string;
+  updated_at: string;
+}
+
+export function createEmptyFamilyState(): CloudFamilyStatePayload {
+  return {
+    carees: [],
+    observations: [],
+    visits: [],
+    prescriptions: [],
+    notifications: [],
+    claimedCoupons: [],
+    activeCareeId: undefined,
+    elderMode: false,
+  };
+}
+
+function sanitizeIncomingState(
+  raw: unknown,
+  fallbackUserId: string
+): CloudFamilyStatePayload {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Partial<CloudFamilyStatePayload>;
+  const carees = Array.isArray(obj.carees)
+    ? obj.carees.map((c) => {
+        const authIds = Array.isArray(c.authorizedUserIds)
+          ? [...new Set([...c.authorizedUserIds, fallbackUserId])]
+          : [fallbackUserId];
+        return {
+          ...c,
+          authorizedUserIds: authIds,
+        };
+      })
+    : [];
+
+  return {
+    carees,
+    observations: Array.isArray(obj.observations) ? obj.observations : [],
+    visits: Array.isArray(obj.visits) ? obj.visits : [],
+    prescriptions: Array.isArray(obj.prescriptions) ? obj.prescriptions : [],
+    notifications: Array.isArray(obj.notifications) ? obj.notifications : [],
+    claimedCoupons: Array.isArray(obj.claimedCoupons) ? obj.claimedCoupons : [],
+    activeCareeId:
+      typeof obj.activeCareeId === 'string' && obj.activeCareeId
+        ? obj.activeCareeId
+        : carees[0]?.careeId,
+    elderMode: typeof obj.elderMode === 'boolean' ? obj.elderMode : false,
+  };
+}
+
+function parseFamilyStateJson(raw: string): CloudFamilyStatePayload {
+  try {
+    const parsed = JSON.parse(raw) as Partial<CloudFamilyStatePayload>;
+    return {
+      carees: Array.isArray(parsed.carees) ? parsed.carees : [],
+      observations: Array.isArray(parsed.observations) ? parsed.observations : [],
+      visits: Array.isArray(parsed.visits) ? parsed.visits : [],
+      prescriptions: Array.isArray(parsed.prescriptions) ? parsed.prescriptions : [],
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+      claimedCoupons: Array.isArray(parsed.claimedCoupons) ? parsed.claimedCoupons : [],
+      activeCareeId: parsed.activeCareeId,
+      elderMode: parsed.elderMode ?? false,
+    };
+  } catch {
+    return createEmptyFamilyState();
+  }
+}
+
+async function writeAuditLog(params: {
+  familyId?: string | null;
+  userId?: string | null;
+  action:
+    | 'REGISTER'
+    | 'JOIN_FAMILY'
+    | 'LOGIN_SUCCESS'
+    | 'LOGIN_FAILED'
+    | 'LOGOUT'
+    | 'STATE_SAVED'
+    | 'STATE_CONFLICT';
+}): Promise<void> {
+  const db = getHealthDb();
+  await db
+    .prepare(
+      `INSERT INTO auth_audit_logs (log_id, family_id, user_id, action, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .bind(
+      `log-${crypto.randomUUID().slice(0, 12)}`,
+      params.familyId ?? null,
+      params.userId ?? null,
+      params.action,
+      new Date().toISOString()
+    )
+    .run();
+}
+
+export async function getFamilyMembers(
+  familyId: string
+): Promise<CloudFamilyMember[]> {
+  const db = getHealthDb();
+  const { results } = await db
+    .prepare(
+      `SELECT user_id, display_name, role, created_at
+       FROM users
+       WHERE family_id = ?
+       ORDER BY created_at ASC`
+    )
+    .bind(familyId)
+    .all<MemberRow>();
+
+  return results.map((r) => ({
+    userId: r.user_id,
+    displayName: r.display_name,
+    role: r.role,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function getFamilyBundle(params: {
+  user: CloudUserInfo;
+  family: CloudFamilyInfo;
+}): Promise<CloudFamilyBundle> {
+  const db = getHealthDb();
+  const [members, stateRow] = await Promise.all([
+    getFamilyMembers(params.family.familyId),
+    db
+      .prepare('SELECT * FROM family_states WHERE family_id = ?')
+      .bind(params.family.familyId)
+      .first<FamilyStateRow>(),
+  ]);
+
+  if (!stateRow) {
+    const empty = createEmptyFamilyState();
+    const now = new Date().toISOString();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO family_states (
+          family_id, state_json, version, updated_by_user_id, updated_by_name, updated_at
+        ) VALUES (?, ?, 1, ?, ?, ?)`
+      )
+      .bind(
+        params.family.familyId,
+        JSON.stringify(empty),
+        params.user.userId,
+        params.user.displayName,
+        now
+      )
+      .run();
+
+    return {
+      user: params.user,
+      family: params.family,
+      members,
+      state: empty,
+      version: 1,
+      updatedAt: now,
+      updatedByName: params.user.displayName,
+    };
+  }
+
+  return {
+    user: params.user,
+    family: params.family,
+    members,
+    state: parseFamilyStateJson(stateRow.state_json),
+    version: stateRow.version,
+    updatedAt: stateRow.updated_at,
+    updatedByName: stateRow.updated_by_name,
+  };
+}
+
+export async function registerUserAndFamily(input: {
+  email: string;
+  password: string;
+  displayName: string;
+  familyName?: string;
+  inviteCode?: string;
+  role?: FamilyMemberRole;
+  initialState?: unknown;
+}): Promise<
+  | { ok: true; sessionToken: string; bundle: CloudFamilyBundle }
+  | { ok: false; status: number; error: string }
+> {
+  const email = input.email.trim().toLowerCase();
+  const displayName = input.displayName.trim();
+  const password = input.password;
+  const inviteCode = input.inviteCode?.trim().toUpperCase();
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, status: 400, error: '請輸入有效的 Email 格式。' };
+  }
+  if (displayName.length < 1 || displayName.length > 32) {
+    return { ok: false, status: 400, error: '請輸入 1–32 字的顯示姓名。' };
+  }
+  if (password.length < 8) {
+    return { ok: false, status: 400, error: '密碼長度請至少 8 個字元。' };
+  }
+
+  const db = getHealthDb();
+  const existingEmail = await db
+    .prepare('SELECT user_id FROM users WHERE email = ?')
+    .bind(email)
+    .first<{ user_id: string }>();
+  if (existingEmail) {
+    return { ok: false, status: 409, error: '此 Email 已經註冊過，請直接登入。' };
+  }
+
+  const { hashHex, saltHex, iterations } = await hashPassword(password);
+  const now = new Date().toISOString();
+  const userId = `usr-${crypto.randomUUID().slice(0, 12)}`;
+  const sessionToken = generateSessionToken();
+  const tokenHash = await sha256Hex(sessionToken);
+  const expiresAt = new Date(
+    Date.now() + SESSION_TTL_SECONDS * 1000
+  ).toISOString();
+
+  let familyId: string;
+  let familyName: string;
+  let familyInviteCode: string;
+  let role: FamilyMemberRole;
+
+  if (inviteCode) {
+    const targetFamily = await db
+      .prepare('SELECT family_id, name, invite_code FROM families WHERE invite_code = ?')
+      .bind(inviteCode)
+      .first<FamilyRow>();
+    if (!targetFamily) {
+      return { ok: false, status: 404, error: '找不到此家庭邀請碼，請確認後再試。' };
+    }
+
+    familyId = targetFamily.family_id;
+    familyName = targetFamily.name;
+    familyInviteCode = targetFamily.invite_code;
+    role = input.role && input.role !== 'PRIMARY_CAREGIVER' ? input.role : 'CO_CAREGIVER';
+
+    // 讓新加入的家人立即擁有家庭既有被照護者的授權檢視權
+    const stateRow = await db
+      .prepare('SELECT * FROM family_states WHERE family_id = ?')
+      .bind(familyId)
+      .first<FamilyStateRow>();
+
+    const statements: D1PreparedStatement[] = [
+      db
+        .prepare(
+          `INSERT INTO users (
+            user_id, email, display_name, password_hash, password_salt,
+            password_iterations, family_id, role, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          userId,
+          email,
+          displayName,
+          hashHex,
+          saltHex,
+          iterations,
+          familyId,
+          role,
+          now,
+          now
+        ),
+      db
+        .prepare(
+          `INSERT INTO sessions (token_hash, user_id, family_id, expires_at, created_at)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .bind(tokenHash, userId, familyId, expiresAt, now),
+    ];
+
+    if (stateRow) {
+      const currentState = parseFamilyStateJson(stateRow.state_json);
+      const updatedCarees = currentState.carees.map((c) => ({
+        ...c,
+        authorizedUserIds: [...new Set([...(c.authorizedUserIds ?? []), userId])],
+      }));
+      const nextState: CloudFamilyStatePayload = {
+        ...currentState,
+        carees: updatedCarees,
+      };
+      statements.push(
+        db
+          .prepare(
+            `UPDATE family_states
+             SET state_json = ?, version = version + 1, updated_by_user_id = ?, updated_by_name = ?, updated_at = ?
+             WHERE family_id = ?`
+          )
+          .bind(JSON.stringify(nextState), userId, displayName, now, familyId)
+      );
+    }
+
+    await db.batch(statements);
+    await writeAuditLog({ familyId, userId, action: 'JOIN_FAMILY' });
+  } else {
+    familyId = `fam-${crypto.randomUUID().slice(0, 12)}`;
+    familyName = input.familyName?.trim() || `${displayName}的家庭`;
+    familyInviteCode = generateInviteCode();
+    role = 'PRIMARY_CAREGIVER';
+
+    const initialState = input.initialState
+      ? sanitizeIncomingState(input.initialState, userId)
+      : createEmptyFamilyState();
+
+    // 若匯入本機示範資料，將原有示範照護對象與優惠券歸戶給新建立的主帳號
+    if (input.initialState && initialState.carees.length > 0) {
+      initialState.claimedCoupons = initialState.claimedCoupons.map((coupon) => ({
+        ...coupon,
+        ownerUserId: userId,
+      }));
+    }
+
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO families (family_id, name, invite_code, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .bind(familyId, familyName, familyInviteCode, now, now),
+      db
+        .prepare(
+          `INSERT INTO users (
+            user_id, email, display_name, password_hash, password_salt,
+            password_iterations, family_id, role, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          userId,
+          email,
+          displayName,
+          hashHex,
+          saltHex,
+          iterations,
+          familyId,
+          role,
+          now,
+          now
+        ),
+      db
+        .prepare(
+          `INSERT INTO family_states (
+            family_id, state_json, version, updated_by_user_id, updated_by_name, updated_at
+          ) VALUES (?, ?, 1, ?, ?, ?)`
+        )
+        .bind(familyId, JSON.stringify(initialState), userId, displayName, now),
+      db
+        .prepare(
+          `INSERT INTO sessions (token_hash, user_id, family_id, expires_at, created_at)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .bind(tokenHash, userId, familyId, expiresAt, now),
+    ]);
+
+    await writeAuditLog({ familyId, userId, action: 'REGISTER' });
+  }
+
+  const bundle = await getFamilyBundle({
+    user: { userId, email, displayName, role },
+    family: { familyId, name: familyName, inviteCode: familyInviteCode },
+  });
+
+  return { ok: true, sessionToken, bundle };
+}
+
+export async function authenticateUser(input: {
+  email: string;
+  password: string;
+}): Promise<
+  | { ok: true; sessionToken: string; bundle: CloudFamilyBundle }
+  | { ok: false; status: number; error: string }
+> {
+  const email = input.email.trim().toLowerCase();
+  const password = input.password;
+
+  if (!email || !password) {
+    return { ok: false, status: 400, error: '請輸入 Email 與密碼。' };
+  }
+
+  const db = getHealthDb();
+  const userRow = await db
+    .prepare(
+      `SELECT
+         u.user_id, u.email, u.display_name, u.password_hash, u.password_salt,
+         u.password_iterations, u.family_id, f.name AS family_name, f.invite_code, u.role
+       FROM users u
+       INNER JOIN families f ON f.family_id = u.family_id
+       WHERE u.email = ?`
+    )
+    .bind(email)
+    .first<UserAuthRow>();
+
+  if (!userRow) {
+    await writeAuditLog({ action: 'LOGIN_FAILED' });
+    return { ok: false, status: 401, error: '帳號或密碼錯誤。' };
+  }
+
+  const valid = await verifyPassword(
+    password,
+    userRow.password_hash,
+    userRow.password_salt,
+    userRow.password_iterations
+  );
+  if (!valid) {
+    await writeAuditLog({
+      familyId: userRow.family_id,
+      userId: userRow.user_id,
+      action: 'LOGIN_FAILED',
+    });
+    return { ok: false, status: 401, error: '帳號或密碼錯誤。' };
+  }
+
+  const now = new Date().toISOString();
+  const sessionToken = generateSessionToken();
+  const tokenHash = await sha256Hex(sessionToken);
+  const expiresAt = new Date(
+    Date.now() + SESSION_TTL_SECONDS * 1000
+  ).toISOString();
+
+  await db
+    .prepare(
+      `INSERT INTO sessions (token_hash, user_id, family_id, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .bind(tokenHash, userRow.user_id, userRow.family_id, expiresAt, now)
+    .run();
+
+  await writeAuditLog({
+    familyId: userRow.family_id,
+    userId: userRow.user_id,
+    action: 'LOGIN_SUCCESS',
+  });
+
+  const bundle = await getFamilyBundle({
+    user: {
+      userId: userRow.user_id,
+      email: userRow.email,
+      displayName: userRow.display_name,
+      role: userRow.role,
+    },
+    family: {
+      familyId: userRow.family_id,
+      name: userRow.family_name,
+      inviteCode: userRow.invite_code,
+    },
+  });
+
+  return { ok: true, sessionToken, bundle };
+}
+
+export async function revokeSession(params: {
+  tokenHash: string;
+  userId: string;
+  familyId: string;
+}): Promise<void> {
+  const db = getHealthDb();
+  await db
+    .prepare('DELETE FROM sessions WHERE token_hash = ?')
+    .bind(params.tokenHash)
+    .run();
+  await writeAuditLog({
+    familyId: params.familyId,
+    userId: params.userId,
+    action: 'LOGOUT',
+  });
+}
+
+export async function saveFamilyStateWithVersion(params: {
+  familyId: string;
+  userId: string;
+  displayName: string;
+  state: unknown;
+  expectedVersion: number;
+}): Promise<
+  | { ok: true; version: number; updatedAt: string; updatedByName: string }
+  | {
+      ok: false;
+      status: 409;
+      version: number;
+      updatedAt: string;
+      updatedByName: string;
+      state: CloudFamilyStatePayload;
+    }
+> {
+  const db = getHealthDb();
+  const sanitized = sanitizeIncomingState(params.state, params.userId);
+  const jsonPayload = JSON.stringify(sanitized);
+  if (jsonPayload.length > 900_000) {
+    throw new Error('家庭同步資料超過單筆上限（900 KB），請移除過大附件後再試。');
+  }
+
+  const now = new Date().toISOString();
+  const updated = await db
+    .prepare(
+      `UPDATE family_states
+       SET state_json = ?,
+           version = version + 1,
+           updated_by_user_id = ?,
+           updated_by_name = ?,
+           updated_at = ?
+       WHERE family_id = ?
+         AND version = ?
+       RETURNING version, updated_at, updated_by_name`
+    )
+    .bind(
+      jsonPayload,
+      params.userId,
+      params.displayName,
+      now,
+      params.familyId,
+      params.expectedVersion
+    )
+    .first<{ version: number; updated_at: string; updated_by_name: string }>();
+
+  if (updated) {
+    return {
+      ok: true,
+      version: updated.version,
+      updatedAt: updated.updated_at,
+      updatedByName: updated.updated_by_name,
+    };
+  }
+
+  const latest = await db
+    .prepare('SELECT * FROM family_states WHERE family_id = ?')
+    .bind(params.familyId)
+    .first<FamilyStateRow>();
+
+  await writeAuditLog({
+    familyId: params.familyId,
+    userId: params.userId,
+    action: 'STATE_CONFLICT',
+  });
+
+  if (!latest) {
+    const empty = createEmptyFamilyState();
+    return {
+      ok: false,
+      status: 409,
+      version: 1,
+      updatedAt: now,
+      updatedByName: params.displayName,
+      state: empty,
+    };
+  }
+
+  return {
+    ok: false,
+    status: 409,
+    version: latest.version,
+    updatedAt: latest.updated_at,
+    updatedByName: latest.updated_by_name,
+    state: parseFamilyStateJson(latest.state_json),
+  };
+}
