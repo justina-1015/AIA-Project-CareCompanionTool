@@ -482,7 +482,7 @@ export default function PrescriptionRefillTriGrid({
                       className="min-h-[44px] px-4 text-sm shrink-0 whitespace-normal break-words h-auto py-2"
                     >
                       <CheckCircle2 className="h-4 w-4 text-[#2A9D8F] shrink-0" />
-                      <span>已領取・查看已存優惠卷</span>
+                      <span>已領取・查看已存優惠券</span>
                     </AccessibleButton>
                   ) : (
                     <AccessibleButton
@@ -498,7 +498,7 @@ export default function PrescriptionRefillTriGrid({
                       ) : (
                         <Ticket className="h-4 w-4 shrink-0" />
                       )}
-                      <span>領取優惠卷</span>
+                      <span>領取優惠券</span>
                     </AccessibleButton>
                   )}
                 </div>
