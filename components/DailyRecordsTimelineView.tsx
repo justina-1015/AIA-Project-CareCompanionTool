@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Calendar,
@@ -94,8 +94,48 @@ export default function DailyRecordsTimelineView({
     recordCount: number;
   } | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [summaryErrorState, setSummaryErrorState] = useState<{
+    careeId: string;
+    message: string;
+  } | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [paginationState, setPaginationState] = useState<{
+    careeId: string;
+    count: number;
+  }>({ careeId: activeCaree.careeId, count: 20 });
+  const summaryAbortRef = useRef<AbortController | null>(null);
+  const summaryBusyRef = useRef(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const summaryError =
+    summaryErrorState?.careeId === activeCaree.careeId
+      ? summaryErrorState.message
+      : null;
+  const setSummaryError = (msg: string | null) => {
+    setSummaryErrorState(msg ? { careeId: activeCaree.careeId, message: msg } : null);
+  };
+  const visibleCount =
+    paginationState.careeId === activeCaree.careeId
+      ? paginationState.count
+      : 20;
+  const setVisibleCount = (updater: (prev: number) => number) => {
+    setPaginationState((prev) => ({
+      careeId: activeCaree.careeId,
+      count: updater(prev.careeId === activeCaree.careeId ? prev.count : 20),
+    }));
+  };
+
+  useEffect(() => {
+    return () => {
+      summaryAbortRef.current?.abort();
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    summaryAbortRef.current?.abort();
+    summaryBusyRef.current = false;
+  }, [activeCaree.careeId]);
 
   const subTab = controlledSubTab ?? internalSubTab;
   const setSubTab = (next: DailyRecordsSubTab) => {
@@ -145,7 +185,7 @@ export default function DailyRecordsTimelineView({
       : null;
 
   const handleGeneratePeriodSummary = async () => {
-    if (summaryLoading) return;
+    if (summaryLoading || summaryBusyRef.current) return;
     setSummaryError(null);
     setCopiedSummary(false);
 
@@ -159,6 +199,11 @@ export default function DailyRecordsTimelineView({
       return;
     }
 
+    summaryAbortRef.current?.abort();
+    const controller = new AbortController();
+    summaryAbortRef.current = controller;
+    summaryBusyRef.current = true;
+    const reqCareeId = activeCaree.careeId;
     setSummaryLoading(true);
     try {
       const res = await fetchWithTimeout(
@@ -166,6 +211,7 @@ export default function DailyRecordsTimelineView({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             careeName: activeCaree.nickname,
             periodStart: periodWindow.periodStart,
@@ -180,11 +226,13 @@ export default function DailyRecordsTimelineView({
         },
         25_000
       );
+      if (summaryAbortRef.current !== controller) return;
       const data = await parseJsonSafe<{
         summary?: PeriodSummaryResult;
         error?: string;
         message?: string;
       }>(res);
+      if (summaryAbortRef.current !== controller) return;
       if (!res.ok || !data.summary) {
         setSummaryError(
           data.error ||
@@ -195,18 +243,23 @@ export default function DailyRecordsTimelineView({
       }
 
       setSummaryState({
-        careeId: activeCaree.careeId,
+        careeId: reqCareeId,
         summary: data.summary as PeriodSummaryResult,
         recordCount: periodRecords.length,
       });
     } catch (err) {
+      if (summaryAbortRef.current !== controller) return;
       setSummaryError(
         isAbortOrTimeoutError(err)
           ? '整理等待較久已逾時，請確認網路後再試一次。'
           : '無法連線至 AI 整理服務，請稍後再試一次。'
       );
     } finally {
-      setSummaryLoading(false);
+      if (summaryAbortRef.current === controller) {
+        summaryAbortRef.current = null;
+        summaryBusyRef.current = false;
+        setSummaryLoading(false);
+      }
     }
   };
 
@@ -240,7 +293,11 @@ export default function DailyRecordsTimelineView({
     }
 
     setCopiedSummary(true);
-    window.setTimeout(() => setCopiedSummary(false), 2200);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedSummary(false);
+    }, 2200);
   };
 
   return (
@@ -570,7 +627,7 @@ export default function DailyRecordsTimelineView({
             </AccessibleCard>
           ) : (
             <div className="relative pl-4 border-l-2 border-[#E9D7C5] space-y-3 ml-1.5">
-              {timelineItems.map((obs) => (
+              {timelineItems.slice(0, visibleCount).map((obs) => (
                 <article
                   key={obs.observationId}
                   data-testid={`timeline-record-${obs.observationId}`}
@@ -663,6 +720,15 @@ export default function DailyRecordsTimelineView({
                   </div>
                 </article>
               ))}
+              {timelineItems.length > visibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + 20)}
+                  className="w-full min-h-[44px] rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] hover:bg-[#F5EDE4] text-sm font-bold text-[#2B2D42] transition-colors"
+                >
+                  顯示更多紀錄（尚有 {timelineItems.length - visibleCount} 筆）
+                </button>
+              )}
             </div>
           )}
         </div>

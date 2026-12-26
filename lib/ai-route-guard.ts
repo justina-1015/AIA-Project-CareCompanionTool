@@ -8,6 +8,10 @@ import {
 
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+export const MAX_TOTAL_OCR_BYTES = 12 * 1024 * 1024;
+export const MAX_AUDIO_JSON_BYTES = 15 * 1024 * 1024;
+export const MAX_OCR_JSON_BYTES = 18 * 1024 * 1024;
+export const MAX_TEXT_AI_JSON_BYTES = 256 * 1024;
 
 export function extractCleanBase64(raw: string): string {
   const trimmed = raw.trim();

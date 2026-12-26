@@ -2,16 +2,21 @@ import { Type } from '@google/genai';
 import {
   MAX_AUDIO_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_OCR_JSON_BYTES,
   extractCleanBase64,
   requireFamilyAiSession,
 } from '@/lib/ai-route-guard';
-import { isPlainObject, jsonNoStore, parseJsonObject } from '@/lib/api-utils';
 import {
-  formatGeminiError,
-  GeminiTimeoutError,
+  checkRateLimit,
+  isPlainObject,
+  jsonNoStore,
+  parseJsonObject,
+  sanitizeTrimmedText,
+} from '@/lib/api-utils';
+import {
+  classifyGeminiErrorStatus,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
   normalizeAudioMimeType,
   transcribeAudioToTraditionalText,
 } from '@/lib/gemini';
@@ -27,17 +32,23 @@ export async function POST(request: Request) {
   const auth = await requireFamilyAiSession(request);
   if (!auth.ok) return auth.response;
 
-  const parsedBody = await parseJsonObject(request);
+  const rl = checkRateLimit(`ai:convert:${auth.session.userId}`, {
+    maxRequests: 15,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
+  const parsedBody = await parseJsonObject(request, MAX_OCR_JSON_BYTES + MAX_AUDIO_BYTES);
   if (!parsedBody.ok) return parsedBody.response;
 
   const rawAudio =
     typeof parsedBody.data.audioBase64 === 'string'
       ? parsedBody.data.audioBase64
       : '';
-  const rawTranscript =
-    typeof parsedBody.data.transcriptText === 'string'
-      ? parsedBody.data.transcriptText.trim().slice(0, 15_000)
-      : '';
+  const rawTranscript = sanitizeTrimmedText(parsedBody.data.transcriptText).slice(
+    0,
+    15_000
+  );
   const rawPhoto =
     typeof parsedBody.data.photoBase64 === 'string'
       ? parsedBody.data.photoBase64
@@ -112,12 +123,16 @@ export async function POST(request: Request) {
       : '';
 
   try {
+    const sharedDeadlineAt = Date.now() + 24_000;
     let finalTranscript = toTraditionalChinese(rawTranscript);
 
     if (cleanAudio) {
       const sttText = await transcribeAudioToTraditionalText({
         audioBase64: cleanAudio,
         mimeType: normalizeAudioMimeType(rawAudioMime),
+        timeoutMs: 14_000,
+        maxTotalCalls: 2,
+        deadlineAt: sharedDeadlineAt,
         prompt:
           '請仔細聆聽這段台灣門診陪診錄音（包含台灣國語、台語／閩南語或國台語夾雜），準確理解語意並忠實轉寫為「台灣繁體中文（正體中文）」，保留醫師交代、用藥名稱、劑量調整與任何提及的下次回診日期或相對時間（如兩週後、下個月同天）。嚴禁輸出任何簡體字。',
       });
@@ -165,6 +180,9 @@ ${finalTranscript}
     }
 
     const summaryResponse = await generateContentWithRetry({
+      timeoutMs: 18_000,
+      maxTotalCalls: 2,
+      deadlineAt: sharedDeadlineAt,
       contents: { parts },
       config: {
         systemInstruction:
@@ -287,33 +305,27 @@ ${finalTranscript}
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
-    if (err instanceof GeminiTimeoutError) {
-      return jsonNoStore(
-        {
-          aiConnected: false,
-          apiKeyMissing: false,
-          error: 'AI 看診重點整理逾時，請稍後再試一次。',
-        },
-        { status: 504 }
-      );
-    }
-    if (isApiKeyError(err)) {
-      return jsonNoStore(
-        {
-          aiConnected: false,
-          apiKeyMissing: true,
-          message: NO_API_KEY_MESSAGE,
-        },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      'AI 看診重點整理暫時無法回應，請稍後再試一次。'
+    );
     return jsonNoStore(
       {
         aiConnected: false,
-        apiKeyMissing: false,
-        error: formatGeminiError(err, 'AI 看診重點整理暫時無法回應，請稍後再試一次。'),
+        apiKeyMissing: Boolean(classified.isApiKeyMissing),
+        ...(classified.isTimeout ? { timedOut: true } : {}),
+        ...(classified.retryAfterSeconds
+          ? { retryAfterSeconds: classified.retryAfterSeconds }
+          : {}),
+        error: classified.message,
+        ...(classified.isApiKeyMissing ? { message: classified.message } : {}),
       },
-      { status: 502 }
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

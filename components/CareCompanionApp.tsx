@@ -69,9 +69,19 @@ import {
 } from '@/lib/custom-user-sandbox';
 import {
   createEntityId,
+  generateSixDigitLinkCode,
   getTodayDateStr,
   reconcileCareeSeniorStatus,
 } from '@/lib/nhi-calculator';
+import { fetchWithTimeout } from '@/lib/fetch-utils';
+import { mergeFamilyStateThreeWay } from '@/lib/family-merge';
+import {
+  deleteOfflineAudio,
+  getOfflineAudio,
+  loadOfflineQueueFromIdb,
+  putOfflineAudio,
+  saveOfflineQueueToIdb,
+} from '@/lib/offline-audio-db';
 import {
   canCancelVisit,
   parseYearMonth,
@@ -205,12 +215,22 @@ export default function CareCompanionApp() {
   const sessionEpochRef = useRef(0);
   const flushCloudStateSaveRef = useRef<(() => Promise<void>) | null>(null);
   const visitsRef = useRef<VisitSchedule[]>(visits);
+  const prescriptionsRef = useRef<Prescription[]>(prescriptions);
   const notificationsRef = useRef<FamilyNotification[]>(notifications);
+  const offlineQueueRef = useRef<OfflineQueueItem[]>(offlineQueue);
+  const syncingQueueRef = useRef(false);
+  const fulfillingRefillKeysRef = useRef<Set<string>>(new Set());
   const cloudVersionRef = useRef(1);
   const cloudSavingRef = useRef(false);
   const cloudDirtyRef = useRef(false);
+  const cloudSaveAttemptsRef = useRef(0);
+  const cloudSaveRetryTimerRef = useRef<number | null>(null);
+  const offlineRetryTimerRef = useRef<number | null>(null);
   const skipNextCloudSaveRef = useRef(false);
+  const quotaWarnedRef = useRef(false);
+  const lastDemoSavedJsonRef = useRef<string>('');
   const lastSavedCloudJsonRef = useRef<string>('');
+  const lastSavedCloudStateRef = useRef<CloudFamilyStatePayload | null>(null);
   const latestCloudPayloadRef = useRef<CloudFamilyStatePayload | null>(null);
 
   useEffect(() => {
@@ -218,8 +238,16 @@ export default function CareCompanionApp() {
   }, [visits]);
 
   useEffect(() => {
+    prescriptionsRef.current = prescriptions;
+  }, [prescriptions]);
+
+  useEffect(() => {
     notificationsRef.current = notifications;
   }, [notifications]);
+
+  useEffect(() => {
+    offlineQueueRef.current = offlineQueue;
+  }, [offlineQueue]);
   const [simulatedToday, setSimulatedToday] = useState<string>(() =>
     getTodayDateStr()
   );
@@ -279,7 +307,7 @@ export default function CareCompanionApp() {
       }
       resetMainScrollTop();
     },
-    [resetMainScrollTop]
+    [resetMainScrollTop, setPharmacyHelperOpen]
   );
 
   const handleMarkNotificationRead = useCallback((notificationId: string) => {
@@ -425,7 +453,13 @@ export default function CareCompanionApp() {
       elderMode: nextElderMode,
     };
     lastSavedCloudJsonRef.current = JSON.stringify(normalizedPayload);
+    lastSavedCloudStateRef.current = normalizedPayload;
     latestCloudPayloadRef.current = normalizedPayload;
+    cloudSaveAttemptsRef.current = 0;
+    if (cloudSaveRetryTimerRef.current !== null) {
+      window.clearTimeout(cloudSaveRetryTimerRef.current);
+      cloudSaveRetryTimerRef.current = null;
+    }
 
     setCarees(normalizedPayload.carees);
     setActiveCareeId(nextActiveCareeId);
@@ -434,6 +468,7 @@ export default function CareCompanionApp() {
     setPrescriptions(normalizedPayload.prescriptions);
     setNotifications(normalizedPayload.notifications);
     setClaimedCoupons(normalizedPayload.claimedCoupons);
+    setOfflineQueue([]);
     if (typeof state.elderMode === 'boolean') {
       setElderMode(state.elderMode);
     }
@@ -449,6 +484,11 @@ export default function CareCompanionApp() {
       updatedByName: bundle.updatedByName,
     });
     const epochAtApply = sessionEpochRef.current;
+    // 從 IndexedDB 載入屬於此帳號的離線佇列（重整頁面不遺失）
+    void loadOfflineQueueFromIdb(`user:${bundle.user.userId}`).then((items) => {
+      if (sessionEpochRef.current !== epochAtApply || items.length === 0) return;
+      setOfflineQueue(items);
+    });
     cloudReadyTimerRef.current = window.setTimeout(() => {
       cloudReadyTimerRef.current = null;
       if (sessionEpochRef.current === epochAtApply) {
@@ -480,15 +520,19 @@ export default function CareCompanionApp() {
     const requestEpoch = sessionEpochRef.current;
     cloudSavingRef.current = true;
     try {
-      const res = await fetch('/api/v1/family/state', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          state: payloadToSave,
-          expectedVersion: cloudVersionRef.current,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        '/api/v1/family/state',
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            state: payloadToSave,
+            expectedVersion: cloudVersionRef.current,
+          }),
+        },
+        15_000
+      );
 
       // Ignore responses from a previous signed-in session (prevents cross-account overwrite)
       if (sessionEpochRef.current !== requestEpoch) return;
@@ -512,37 +556,43 @@ export default function CareCompanionApp() {
       if (sessionEpochRef.current !== requestEpoch) return;
 
       if (res.status === 409 && data.conflict && data.state && data.version) {
+        // 依紀錄 ID 進行三方合併，保留其他家人新增紀錄與本機未衝突異動
+        const { merged, conflicts, hasLocalUnsynced } = mergeFamilyStateThreeWay(
+          lastSavedCloudStateRef.current,
+          payloadToSave,
+          data.state
+        );
         skipNextCloudSaveRef.current = true;
         cloudVersionRef.current = data.version;
-        cloudDirtyRef.current = false;
-        const latestCarees = data.state.carees ?? [];
-        const latestActiveCareeId =
-          data.state.activeCareeId ?? latestCarees[0]?.careeId ?? '';
-        const hasElderMode = typeof data.state.elderMode === 'boolean';
-        const latestElderMode = hasElderMode
-          ? data.state.elderMode!
-          : payloadToSave.elderMode ?? false;
-        const conflictPayload: CloudFamilyStatePayload = {
-          carees: latestCarees,
+        cloudSaveAttemptsRef.current = 0;
+
+        const remoteSnapshot: CloudFamilyStatePayload = {
+          carees: data.state.carees ?? [],
           observations: data.state.observations ?? [],
           visits: data.state.visits ?? [],
           prescriptions: data.state.prescriptions ?? [],
           notifications: data.state.notifications ?? [],
           claimedCoupons: data.state.claimedCoupons ?? [],
-          activeCareeId: latestActiveCareeId,
-          elderMode: latestElderMode,
+          activeCareeId:
+            data.state.activeCareeId ?? data.state.carees?.[0]?.careeId ?? '',
+          elderMode:
+            typeof data.state.elderMode === 'boolean'
+              ? data.state.elderMode
+              : payloadToSave.elderMode ?? false,
         };
-        lastSavedCloudJsonRef.current = JSON.stringify(conflictPayload);
-        latestCloudPayloadRef.current = conflictPayload;
-        setCarees(latestCarees);
-        setActiveCareeId(latestActiveCareeId);
-        setObservations(conflictPayload.observations);
-        setVisits(conflictPayload.visits);
-        setPrescriptions(conflictPayload.prescriptions);
-        setNotifications(conflictPayload.notifications);
-        setClaimedCoupons(conflictPayload.claimedCoupons);
-        if (hasElderMode) {
-          setElderMode(latestElderMode);
+        lastSavedCloudJsonRef.current = JSON.stringify(remoteSnapshot);
+        lastSavedCloudStateRef.current = remoteSnapshot;
+        latestCloudPayloadRef.current = merged;
+
+        setCarees(merged.carees);
+        setActiveCareeId(merged.activeCareeId ?? merged.carees[0]?.careeId ?? '');
+        setObservations(merged.observations);
+        setVisits(merged.visits);
+        setPrescriptions(merged.prescriptions);
+        setNotifications(merged.notifications);
+        setClaimedCoupons(merged.claimedCoupons);
+        if (typeof merged.elderMode === 'boolean') {
+          setElderMode(merged.elderMode);
         }
         setCloudSession((prev) =>
           prev
@@ -554,7 +604,18 @@ export default function CareCompanionApp() {
               }
             : prev
         );
-        showToast('偵測到其他家人剛更新資料，已自動為您載入最新雲端版本。', 'apricot');
+        if (hasLocalUnsynced) {
+          cloudDirtyRef.current = true;
+          showToast(
+            conflicts > 0
+              ? `偵測到 ${conflicts} 筆資料同時更新，已合併保留雙方未衝突項目並重新同步。`
+              : '偵測到其他家人剛更新資料，已自動合併雙方紀錄並重新同步！',
+            'apricot'
+          );
+        } else {
+          cloudDirtyRef.current = false;
+          showToast('偵測到其他家人剛更新資料，已自動為您載入最新雲端版本。', 'apricot');
+        }
         return;
       }
 
@@ -562,11 +623,25 @@ export default function CareCompanionApp() {
         const msg =
           data.error || '雲端自動儲存暫時失敗，資料仍保留於此裝置，請稍後重試。';
         setCloudSyncError(msg);
+        const attempt = Math.min(cloudSaveAttemptsRef.current + 1, 5);
+        cloudSaveAttemptsRef.current = attempt;
+        const backoffMs = Math.min(60_000, 2000 * 2 ** (attempt - 1));
+        if (cloudSaveRetryTimerRef.current !== null) {
+          window.clearTimeout(cloudSaveRetryTimerRef.current);
+        }
+        cloudSaveRetryTimerRef.current = window.setTimeout(() => {
+          cloudSaveRetryTimerRef.current = null;
+          if (sessionEpochRef.current === requestEpoch) {
+            void flushCloudStateSaveRef.current?.();
+          }
+        }, backoffMs);
         return;
       }
 
       setCloudSyncError(null);
+      cloudSaveAttemptsRef.current = 0;
       lastSavedCloudJsonRef.current = nextJson;
+      lastSavedCloudStateRef.current = payloadToSave;
       cloudVersionRef.current = data.version;
       setCloudSession((prev) =>
         prev
@@ -579,7 +654,20 @@ export default function CareCompanionApp() {
           : prev
       );
     } catch {
-      setCloudSyncError('目前無法連線至雲端儲存，資料仍保留於此裝置，恢復網路後可點「重試儲存」。');
+      if (sessionEpochRef.current !== requestEpoch) return;
+      setCloudSyncError('目前無法連線至雲端儲存，資料仍保留於此裝置，恢復網路後將自動重試。');
+      const attempt = Math.min(cloudSaveAttemptsRef.current + 1, 5);
+      cloudSaveAttemptsRef.current = attempt;
+      const backoffMs = Math.min(60_000, 3000 * 2 ** (attempt - 1));
+      if (cloudSaveRetryTimerRef.current !== null) {
+        window.clearTimeout(cloudSaveRetryTimerRef.current);
+      }
+      cloudSaveRetryTimerRef.current = window.setTimeout(() => {
+        cloudSaveRetryTimerRef.current = null;
+        if (sessionEpochRef.current === requestEpoch && navigator.onLine) {
+          void flushCloudStateSaveRef.current?.();
+        }
+      }, backoffMs);
     } finally {
       if (sessionEpochRef.current === requestEpoch) {
         cloudSavingRef.current = false;
@@ -596,14 +684,21 @@ export default function CareCompanionApp() {
   }, [flushCloudStateSave]);
 
   const refreshCloudFamily = useCallback(async () => {
-    const res = await fetch('/api/v1/family/state', {
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
+    const reqEpoch = sessionEpochRef.current;
+    const res = await fetchWithTimeout(
+      '/api/v1/family/state',
+      {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      },
+      15_000
+    );
+    if (sessionEpochRef.current !== reqEpoch) return;
     if (!res.ok) {
       throw new Error('Failed to refresh cloud family state.');
     }
     const bundle = (await res.json()) as CloudFamilyBundle;
+    if (sessionEpochRef.current !== reqEpoch) return;
     applyCloudBundle(bundle);
     showToast('已同步最新雲端家庭資料。');
   }, [applyCloudBundle, showToast]);
@@ -614,22 +709,39 @@ export default function CareCompanionApp() {
       window.clearTimeout(cloudReadyTimerRef.current);
       cloudReadyTimerRef.current = null;
     }
+    if (cloudSaveRetryTimerRef.current !== null) {
+      window.clearTimeout(cloudSaveRetryTimerRef.current);
+      cloudSaveRetryTimerRef.current = null;
+    }
+    if (offlineRetryTimerRef.current !== null) {
+      window.clearTimeout(offlineRetryTimerRef.current);
+      offlineRetryTimerRef.current = null;
+    }
     cloudReadyRef.current = false;
     cloudSavingRef.current = false;
     cloudDirtyRef.current = false;
+    cloudSaveAttemptsRef.current = 0;
     skipNextCloudSaveRef.current = true;
     lastSavedCloudJsonRef.current = '';
+    lastSavedCloudStateRef.current = null;
     latestCloudPayloadRef.current = null;
+    // 清空記憶體中的離線佇列（A 帳號的佇列仍隔離保存於 user:A IndexedDB，絕不會寫入 B 帳號）
+    setOfflineQueue([]);
 
     try {
-      await fetch('/api/v1/auth/logout', {
-        method: 'POST',
-        credentials: 'same-origin',
-      });
+      await fetchWithTimeout(
+        '/api/v1/auth/logout',
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+        },
+        10_000
+      );
     } catch {
       // Always clear local session even if network logout fails
     } finally {
       setCloudSession(null);
+      setCloudSyncError(null);
       setHomeCalendarExpanded(false);
       setHomeCalendarMonthCursor(null);
       setHomeCalendarPickedDate(null);
@@ -715,25 +827,46 @@ export default function CareCompanionApp() {
     };
   }, [restoreLocalDemoState, applyCloudBundle]);
 
-  // Save Demo state to localStorage ONLY when NOT signed in to a cloud account
+  // Save Demo state to localStorage (debounced + cached JSON + quota alert) ONLY when NOT signed in
   useEffect(() => {
     if (!hydrated || cloudSession) return;
-    savePersistedAppState({
-      carees,
-      observations,
-      visits,
-      prescriptions,
-      notifications,
-      claimedCoupons,
-      offlineQueue,
-      customCaregivers,
-      customPersonas,
-      checklistProgress,
-      activePersonaId,
-      currentUserId,
-      activeCareeId,
-      elderMode,
-    });
+    const timer = window.setTimeout(() => {
+      const compactQueue = offlineQueue.map((item) => {
+        if (item.audioBlobKey && item.payload.audioBase64) {
+          const rest = { ...item.payload };
+          delete rest.audioBase64;
+          return { ...item, payload: rest };
+        }
+        return item;
+      });
+      const snapshot = {
+        carees,
+        observations,
+        visits,
+        prescriptions,
+        notifications,
+        claimedCoupons,
+        offlineQueue: compactQueue,
+        customCaregivers,
+        customPersonas,
+        checklistProgress,
+        activePersonaId,
+        currentUserId,
+        activeCareeId,
+        elderMode,
+      };
+      const serialized = JSON.stringify(snapshot);
+      if (serialized === lastDemoSavedJsonRef.current) return;
+      const result = savePersistedAppState(snapshot, serialized);
+      if (result.ok) {
+        lastDemoSavedJsonRef.current = serialized;
+        quotaWarnedRef.current = false;
+      } else if (result.quotaExceeded && !quotaWarnedRef.current) {
+        quotaWarnedRef.current = true;
+        showToast(result.error || '本機儲存空間已滿，請清理暫存項目。', 'rose');
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [
     hydrated,
     cloudSession,
@@ -751,7 +884,24 @@ export default function CareCompanionApp() {
     currentUserId,
     activeCareeId,
     elderMode,
+    showToast,
   ]);
+
+  // Persist cloud-mode offline queue in IndexedDB scoped per user so reload never loses offline recordings
+  useEffect(() => {
+    if (!hydrated || !cloudUserId || cloudRole === 'PHARMACY_PARTNER') return;
+    void saveOfflineQueueToIdb(`user:${cloudUserId}`, offlineQueue);
+  }, [hydrated, cloudUserId, cloudRole, offlineQueue]);
+
+  // Auto-retry cloud save when browser transitions back online
+  useEffect(() => {
+    if (!isOffline && cloudReadyRef.current && cloudSyncError && cloudRole !== 'PHARMACY_PARTNER') {
+      const id = window.setTimeout(() => {
+        void flushCloudStateSaveRef.current?.();
+      }, 400);
+      return () => window.clearTimeout(id);
+    }
+  }, [isOffline, cloudSyncError, cloudRole]);
 
   // Debounced sync to care-companion-health-db ONLY when family data actually changes
   useEffect(() => {
@@ -794,150 +944,298 @@ export default function CareCompanionApp() {
     flushCloudStateSave,
   ]);
 
-  const flushOfflineQueue = useCallback(async () => {
-    if (isOffline || offlineQueue.length === 0 || syncingQueue) return;
+  const flushOfflineQueue = useCallback(async (forceManual = false) => {
+    if (isOffline || syncingQueueRef.current) return;
+    const now = Date.now();
+    const activeOwnerId = cloudUserId ?? null;
+    const snapshot = offlineQueueRef.current;
+    const eligible = snapshot.filter((item) => {
+      if (item.failedPermanent && !forceManual) return false;
+      if (!forceManual && item.nextRetryAt && item.nextRetryAt > now) return false;
+      if (activeOwnerId && item.ownerUserId && item.ownerUserId !== activeOwnerId) {
+        return false;
+      }
+      return true;
+    });
+    if (eligible.length === 0) return;
+
+    syncingQueueRef.current = true;
     setSyncingQueue(true);
-    const items = [...offlineQueue];
-    const remaining: typeof offlineQueue = [];
-    let syncedCount = 0;
+    const requestEpoch = sessionEpochRef.current;
+    const succeededIds = new Set<string>();
+    const updates = new Map<string, Partial<OfflineQueueItem>>();
+    let permanentFailCount = 0;
 
-    for (const item of items) {
-      try {
-        if (item.type === 'OBSERVATION') {
-          const p = item.payload;
-          let content = typeof p.content === 'string' ? p.content : '';
-          let aiAssisted = Boolean(p.aiAssisted);
+    try {
+      for (const item of eligible) {
+        if (sessionEpochRef.current !== requestEpoch) break;
 
-          if (!content && typeof p.audioBase64 === 'string') {
-            const res = await fetch('/api/v1/audio/transcribe', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                audioBase64: p.audioBase64,
-                mimeType: p.mimeType,
-              }),
-            });
+        try {
+          if (item.type === 'OBSERVATION') {
+            const p = item.payload;
+            let content = typeof p.content === 'string' ? p.content : '';
+            let aiAssisted = Boolean(p.aiAssisted);
+            let audioBase64 = typeof p.audioBase64 === 'string' ? p.audioBase64 : '';
+            let mimeType = typeof p.mimeType === 'string' ? p.mimeType : 'audio/webm';
+
+            if (!content && item.audioBlobKey) {
+              const storedAudio = await getOfflineAudio(item.audioBlobKey);
+              if (storedAudio) {
+                audioBase64 = storedAudio.base64;
+                mimeType = storedAudio.mimeType;
+              }
+            }
+
+            if (!content && audioBase64) {
+              const res = await fetchWithTimeout(
+                '/api/v1/audio/transcribe',
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ audioBase64, mimeType }),
+                },
+                22_000
+              );
+              if (sessionEpochRef.current !== requestEpoch) break;
+              if (!res.ok) {
+                const errData = (await res.json().catch(() => ({}))) as { error?: string };
+                const isPermanent = res.status === 400 || res.status === 413 || res.status === 422;
+                const nextAttempts = (item.attempts ?? 0) + 1;
+                const permanent = isPermanent || nextAttempts >= 5;
+                if (permanent) permanentFailCount += 1;
+                updates.set(item.queueId, {
+                  attempts: nextAttempts,
+                  failedPermanent: permanent,
+                  nextRetryAt: permanent
+                    ? undefined
+                    : Date.now() + Math.min(120_000, 2000 * 2 ** (nextAttempts - 1)),
+                  lastError:
+                    errData.error ||
+                    (isPermanent ? '音檔內容無法辨識，請改用文字記錄。' : '語音服務暫時忙碌'),
+                });
+                continue;
+              }
+              const data = (await res.json().catch(() => ({}))) as {
+                transcript?: string;
+              };
+              if (data.transcript) {
+                content = data.transcript;
+                aiAssisted = true;
+              }
+            }
+
+            if (content) {
+              setObservations((prev) => [
+                {
+                  observationId: createEntityId('obs-sync'),
+                  careeId: item.careeId,
+                  recordedDate: (p.recordedDate as string) || getTodayDateStr(),
+                  recordedAt: (p.recordedAt as string) || new Date().toISOString(),
+                  inputType: (p.inputType as 'VOICE_STT' | 'TEXT') || 'VOICE_STT',
+                  authorUserId: (p.authorUserId as string) || currentUserId,
+                  authorName: (p.authorName as string) || '家庭成員',
+                  content,
+                  synced: true,
+                  aiAssisted,
+                },
+                ...prev,
+              ]);
+            }
+            if (item.audioBlobKey) {
+              void deleteOfflineAudio(item.audioBlobKey);
+            }
+            succeededIds.add(item.queueId);
+          } else if (item.type === 'POST_VISIT_AUDIO') {
+            const p = item.payload;
+            let audioBase64 = typeof p.audioBase64 === 'string' ? p.audioBase64 : '';
+            let audioMimeType =
+              typeof p.audioMimeType === 'string' ? p.audioMimeType : 'audio/webm';
+            if (!audioBase64 && item.audioBlobKey) {
+              const storedAudio = await getOfflineAudio(item.audioBlobKey);
+              if (storedAudio) {
+                audioBase64 = storedAudio.base64;
+                audioMimeType = storedAudio.mimeType;
+              }
+            }
+            const res = await fetchWithTimeout(
+              '/api/v1/visits/summary/convert',
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  audioBase64: audioBase64 || undefined,
+                  audioMimeType: audioBase64 ? audioMimeType : undefined,
+                  transcriptText: p.transcriptText || undefined,
+                  visitDate: p.visitDate,
+                }),
+              },
+              26_000
+            );
+            if (sessionEpochRef.current !== requestEpoch) break;
             if (!res.ok) {
-              remaining.push(item);
+              const errData = (await res.json().catch(() => ({}))) as { error?: string };
+              const isPermanent = res.status === 400 || res.status === 413 || res.status === 422;
+              const nextAttempts = (item.attempts ?? 0) + 1;
+              const permanent = isPermanent || nextAttempts >= 5;
+              if (permanent) permanentFailCount += 1;
+              updates.set(item.queueId, {
+                attempts: nextAttempts,
+                failedPermanent: permanent,
+                nextRetryAt: permanent
+                  ? undefined
+                  : Date.now() + Math.min(120_000, 2000 * 2 ** (nextAttempts - 1)),
+                lastError:
+                  errData.error ||
+                  (isPermanent ? '錄音格式或內容無法處理，請手動補充重點。' : '摘要服務暫時忙碌'),
+              });
               continue;
             }
             const data = (await res.json().catch(() => ({}))) as {
+              aiConnected?: boolean;
               transcript?: string;
+              structuredSummary?: {
+                visitHighlights: string[];
+                doctorInstructions: string[];
+                medicationAndFollowUpNotes: string[];
+              };
+              nextVisitDetection?: VisitSchedule['postVisitSummary'] extends infer S
+                ? S extends { nextVisitDetection: infer N }
+                  ? N
+                  : never
+                : never;
             };
-            if (data.transcript) {
-              content = data.transcript;
-              aiAssisted = true;
+            const structuredSummary = data.structuredSummary;
+            const nextVisitDetection = data.nextVisitDetection;
+            if (data.aiConnected && structuredSummary && nextVisitDetection) {
+              const visitId = p.visitId as string;
+              setVisits((prev) =>
+                prev.map((v) =>
+                  v.visitId === visitId
+                    ? {
+                        ...v,
+                        postVisitSummary: {
+                          summaryId: createEntityId('sum-sync'),
+                          createdAt: new Date().toISOString(),
+                          publishStatus: 'DRAFT_PENDING_REVIEW',
+                          publishedAt: null,
+                          publishedByName: null,
+                          transcript: data.transcript ?? '',
+                          audioDurationSeconds: 120,
+                          attachedPhotoName: null,
+                          visitHighlights: structuredSummary.visitHighlights,
+                          doctorInstructions: structuredSummary.doctorInstructions,
+                          medicationAndFollowUpNotes:
+                            structuredSummary.medicationAndFollowUpNotes,
+                          nextVisitDetection,
+                          uploadedFromOfflineCache: true,
+                        },
+                      }
+                    : v
+                )
+              );
             }
+            if (item.audioBlobKey) {
+              void deleteOfflineAudio(item.audioBlobKey);
+            }
+            succeededIds.add(item.queueId);
+          } else if (item.type === 'PRE_VISIT_CONFIRM') {
+            // 明確套用離線診前確認狀態，不再靜默丟棄
+            const visitId = item.payload.visitId as string | undefined;
+            const confirmedAt =
+              (item.payload.preVisitConfirmedAt as string) || new Date().toISOString();
+            if (visitId) {
+              setVisits((prev) =>
+                prev.map((v) =>
+                  v.visitId === visitId
+                    ? {
+                        ...v,
+                        status: v.status === 'COMPLETED' ? 'COMPLETED' : 'READY_FOR_VISIT',
+                        preVisitConfirmedAt: v.preVisitConfirmedAt ?? confirmedAt,
+                      }
+                    : v
+                )
+              );
+            }
+            succeededIds.add(item.queueId);
           }
-
-          if (content) {
-            setObservations((prev) => [
-              {
-                observationId: createEntityId('obs-sync'),
-                careeId: item.careeId,
-                recordedDate: (p.recordedDate as string) || getTodayDateStr(),
-                recordedAt: (p.recordedAt as string) || new Date().toISOString(),
-                inputType: (p.inputType as 'VOICE_STT' | 'TEXT') || 'VOICE_STT',
-                authorUserId: (p.authorUserId as string) || currentUserId,
-                authorName: (p.authorName as string) || '家庭成員',
-                content,
-                synced: true,
-                aiAssisted,
-              },
-              ...prev,
-            ]);
-          }
-          syncedCount += 1;
-        } else if (item.type === 'POST_VISIT_AUDIO') {
-          const p = item.payload;
-          const res = await fetch('/api/v1/visits/summary/convert', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              audioBase64: p.audioBase64 || undefined,
-              audioMimeType: p.audioMimeType || undefined,
-              transcriptText: p.transcriptText || undefined,
-              visitDate: p.visitDate,
-            }),
+        } catch {
+          const nextAttempts = (item.attempts ?? 0) + 1;
+          const permanent = nextAttempts >= 5;
+          if (permanent) permanentFailCount += 1;
+          updates.set(item.queueId, {
+            attempts: nextAttempts,
+            failedPermanent: permanent,
+            nextRetryAt: permanent
+              ? undefined
+              : Date.now() + Math.min(120_000, 2000 * 2 ** (nextAttempts - 1)),
+            lastError: '連線逾時或網路不穩，稍後將自動重試。',
           });
-          if (!res.ok) {
-            remaining.push(item);
-            continue;
-          }
-          const data = (await res.json().catch(() => ({}))) as {
-            aiConnected?: boolean;
-            transcript?: string;
-            structuredSummary?: {
-              visitHighlights: string[];
-              doctorInstructions: string[];
-              medicationAndFollowUpNotes: string[];
-            };
-            nextVisitDetection?: VisitSchedule['postVisitSummary'] extends infer S
-              ? S extends { nextVisitDetection: infer N }
-                ? N
-                : never
-              : never;
-          };
-          const structuredSummary = data.structuredSummary;
-          const nextVisitDetection = data.nextVisitDetection;
-          if (data.aiConnected && structuredSummary && nextVisitDetection) {
-            const visitId = p.visitId as string;
-            setVisits((prev) =>
-              prev.map((v) =>
-                v.visitId === visitId
-                  ? {
-                      ...v,
-                      postVisitSummary: {
-                        summaryId: createEntityId('sum-sync'),
-                        createdAt: new Date().toISOString(),
-                        publishStatus: 'DRAFT_PENDING_REVIEW',
-                        publishedAt: null,
-                        publishedByName: null,
-                        transcript: data.transcript ?? '',
-                        audioDurationSeconds: 120,
-                        attachedPhotoName: null,
-                        visitHighlights: structuredSummary.visitHighlights,
-                        doctorInstructions:
-                          structuredSummary.doctorInstructions,
-                        medicationAndFollowUpNotes:
-                          structuredSummary.medicationAndFollowUpNotes,
-                        nextVisitDetection,
-                        uploadedFromOfflineCache: true,
-                      },
-                    }
-                  : v
-              )
-            );
-          }
-          syncedCount += 1;
-        } else {
-          syncedCount += 1;
         }
-      } catch {
-        // Keep failed item in queue so offline recordings are never silently lost
-        remaining.push(item);
+      }
+
+      if (sessionEpochRef.current === requestEpoch) {
+        // 使用 functional updater 僅移除成功項與更新失敗退避資訊，絕不覆蓋同期新增的離線項目
+        setOfflineQueue((prev) =>
+          prev
+            .filter((item) => !succeededIds.has(item.queueId))
+            .map((item) => {
+              const patch = updates.get(item.queueId);
+              return patch ? { ...item, ...patch } : item;
+            })
+        );
+        const syncedCount = succeededIds.size;
+        if (syncedCount > 0 && updates.size === 0) {
+          showToast(`網路已恢復，已自動背景同步 ${syncedCount} 筆本機暫存紀錄。`);
+        } else if (permanentFailCount > 0) {
+          showToast(
+            `已同步 ${syncedCount} 筆，另有 ${permanentFailCount} 筆無法自動處理，已停止重試並保留待您手動查看。`,
+            'rose'
+          );
+        } else if (updates.size > 0) {
+          showToast(
+            `已同步 ${syncedCount} 筆，另有 ${updates.size} 筆將稍後自動重試。`,
+            'apricot'
+          );
+        }
+      }
+    } finally {
+      syncingQueueRef.current = false;
+      if (sessionEpochRef.current === requestEpoch) {
+        setSyncingQueue(false);
       }
     }
+  }, [isOffline, cloudUserId, currentUserId, showToast]);
 
-    setOfflineQueue(remaining);
-    setSyncingQueue(false);
-    if (syncedCount > 0 && remaining.length === 0) {
-      showToast(`網路已恢復，已自動背景同步 ${syncedCount} 筆本機暫存紀錄。`);
-    } else if (remaining.length > 0) {
-      showToast(
-        `已同步 ${syncedCount} 筆，另有 ${remaining.length} 筆暫時失敗並保留於離線佇列。`
-      );
-    }
-  }, [isOffline, offlineQueue, syncingQueue, currentUserId, showToast]);
-
+  // 僅針對尚未永久失敗且到達退避時間的離線項目排程同步（徹底根除 0ms 無限迴圈）
   useEffect(() => {
-    if (!isOffline && offlineQueue.length > 0 && hydrated) {
-      const timer = window.setTimeout(() => {
-        void flushOfflineQueue();
-      }, 0);
-      return () => window.clearTimeout(timer);
+    if (offlineRetryTimerRef.current !== null) {
+      window.clearTimeout(offlineRetryTimerRef.current);
+      offlineRetryTimerRef.current = null;
     }
-  }, [isOffline, offlineQueue.length, hydrated, flushOfflineQueue]);
+    if (isOffline || !hydrated || offlineQueue.length === 0) return;
+    const retryable = offlineQueue.filter(
+      (i) => !i.failedPermanent && (!cloudUserId || !i.ownerUserId || i.ownerUserId === cloudUserId)
+    );
+    if (retryable.length === 0) return;
+
+    const now = Date.now();
+    const soonest = retryable.reduce(
+      (min, item) => Math.min(min, item.nextRetryAt ?? now),
+      Infinity
+    );
+    const delayMs = Math.max(250, soonest - now);
+    offlineRetryTimerRef.current = window.setTimeout(() => {
+      offlineRetryTimerRef.current = null;
+      void flushOfflineQueue(false);
+    }, delayMs);
+
+    return () => {
+      if (offlineRetryTimerRef.current !== null) {
+        window.clearTimeout(offlineRetryTimerRef.current);
+        offlineRetryTimerRef.current = null;
+      }
+    };
+  }, [isOffline, offlineQueue, hydrated, cloudUserId, flushOfflineQueue]);
 
   const cloudCaregivers: CaregiverMember[] = cloudSession
     ? cloudSession.user.role === 'PHARMACY_PARTNER'
@@ -1265,10 +1563,7 @@ export default function CareCompanionApp() {
       !isSelf &&
       (input.type === 'CHILD' ||
         input.managementMode === 'FULL_FAMILY_MANAGED');
-    const codeSuffix = createEntityId('c')
-      .replace(/\D/g, '')
-      .slice(-4)
-      .padStart(4, '7');
+    const codeSuffix = generateSixDigitLinkCode().slice(-4);
     const careeLinkCode = `HJZ-${input.birthYear}-${codeSuffix}`;
     const guardianRealName = currentUser.realName || currentUser.displayName;
 
@@ -1794,7 +2089,10 @@ export default function CareCompanionApp() {
         title: `${obs.authorName} 新增了${target?.nickname ?? ''}的${
           obs.inputType === 'VOICE_STT' ? '語音' : '文字'
         }日常紀錄`,
-        body: obs.content,
+        body:
+          obs.content.length > 120
+            ? `${obs.content.slice(0, 120)}…`
+            : obs.content,
         createdAt: obs.recordedAt || new Date().toISOString(),
         read: false,
         targetTab: 'records',
@@ -1995,7 +2293,10 @@ export default function CareCompanionApp() {
   ):
     | { ok: true }
     | { ok: false; alreadyFulfilledBy: string; alreadyFulfilledAt: string } => {
-    const rx = prescriptions.find((p) => p.prescriptionId === prescriptionId);
+    const lockKey = `${prescriptionId}:${refillSequence}`;
+    const rx = prescriptionsRef.current.find(
+      (p) => p.prescriptionId === prescriptionId
+    );
     const period = rx?.refills.find((r) => r.refillSequence === refillSequence);
     if (!rx || !period) {
       return {
@@ -2005,7 +2306,11 @@ export default function CareCompanionApp() {
       };
     }
 
-    if (period.version !== expectedVersion || period.status === 'COMPLETED') {
+    if (
+      fulfillingRefillKeysRef.current.has(lockKey) ||
+      period.version !== expectedVersion ||
+      period.status === 'COMPLETED'
+    ) {
       return {
         ok: false,
         alreadyFulfilledBy: period.fulfilledByDisplayName ?? '其他家庭成員',
@@ -2013,45 +2318,109 @@ export default function CareCompanionApp() {
       };
     }
 
+    fulfillingRefillKeysRef.current.add(lockKey);
     const nowIso = new Date().toISOString();
     const whoName = actorName ?? currentUser.displayName;
     const whoId = actorId ?? currentUser.userId;
+    const notification: FamilyNotification = {
+      id: createEntityId('notif'),
+      careeId: rx.careeId,
+      category: 'REFILL_COMPLETED',
+      title: `慢箋第 ${refillSequence} 次領藥已完成核銷`,
+      body: `由 ${whoName} 標記完成「${rx.title}」，系統已移除提醒並停止本期催領通知。`,
+      createdAt: nowIso,
+      read: false,
+      targetTab: 'home',
+    };
 
-    setPrescriptions((prev) =>
-      prev.map((item) => {
-        if (item.prescriptionId !== prescriptionId) return item;
-        return {
-          ...item,
-          refills: item.refills.map((r) =>
-            r.refillSequence === refillSequence
-              ? {
-                  ...r,
-                  status: 'COMPLETED',
-                  fulfilledByUserId: whoId,
-                  fulfilledByDisplayName: whoName,
-                  fulfilledAt: nowIso,
-                  remindersCancelled: true,
-                  version: r.version + 1,
-                }
-              : r
-          ),
-        };
-      })
-    );
+    // 同步更新 Ref 防止同一 tick 連點重複核銷或版本跳 2 號
+    prescriptionsRef.current = prescriptionsRef.current.map((item) => {
+      if (item.prescriptionId !== prescriptionId) return item;
+      return {
+        ...item,
+        refills: item.refills.map((r) =>
+          r.refillSequence === refillSequence
+            ? {
+                ...r,
+                status: 'COMPLETED',
+                fulfilledByUserId: whoId,
+                fulfilledByDisplayName: whoName,
+                fulfilledAt: nowIso,
+                remindersCancelled: true,
+                version: r.version + 1,
+              }
+            : r
+        ),
+      };
+    });
 
-    setNotifications((prev) => [
-      {
-        id: createEntityId('notif'),
-        careeId: rx.careeId,
-        category: 'REFILL_COMPLETED',
-        title: `慢箋第 ${refillSequence} 次領藥已完成核銷`,
-        body: `由 ${whoName} 標記完成「${rx.title}」，系統已移除提醒並停止本期催領通知。`,
-        createdAt: nowIso,
-        read: false,
-        targetTab: 'home',
-      },
-      ...prev,
-    ]);
+    setPrescriptions(prescriptionsRef.current);
+    setNotifications((prev) => [notification, ...prev]);
+
+    // 登入雲端帳號時同步呼叫原子 PATCH 端點，避免併發雙人同時標記領藥相互覆蓋
+    if (cloudReadyRef.current && cloudRole !== 'PHARMACY_PARTNER' && !isOffline) {
+      const reqEpoch = sessionEpochRef.current;
+      void fetchWithTimeout(
+        '/api/v1/family/state',
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            action: 'FULFILL_REFILL',
+            prescriptionId,
+            refillSequence,
+            notification,
+          }),
+        },
+        12_000
+      )
+        .then(async (res) => {
+          if (sessionEpochRef.current !== reqEpoch) return;
+          const data = (await res.json().catch(() => ({}))) as {
+            saved?: boolean;
+            conflict?: boolean;
+            version?: number;
+            updatedAt?: string;
+            updatedByName?: string;
+            state?: CloudFamilyStatePayload;
+            error?: string;
+          };
+          if (res.status === 409 && data.state && data.version) {
+            skipNextCloudSaveRef.current = true;
+            cloudVersionRef.current = data.version;
+            lastSavedCloudJsonRef.current = JSON.stringify(data.state);
+            lastSavedCloudStateRef.current = data.state;
+            setPrescriptions(data.state.prescriptions ?? []);
+            setNotifications(data.state.notifications ?? []);
+            showToast(data.error || '其他家人已完成此期領藥，已為您更新狀態。', 'apricot');
+          } else if (res.ok && data.saved && data.version && data.state) {
+            cloudVersionRef.current = data.version;
+            lastSavedCloudJsonRef.current = JSON.stringify(data.state);
+            lastSavedCloudStateRef.current = data.state;
+            setCloudSession((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    version: data.version!,
+                    updatedAt: data.updatedAt ?? nowIso,
+                    updatedByName: data.updatedByName ?? whoName,
+                  }
+                : prev
+            );
+          }
+        })
+        .catch(() => {
+          // Offline/transient failure will be reconciled by debounced PUT
+        })
+        .finally(() => {
+          fulfillingRefillKeysRef.current.delete(lockKey);
+        });
+    } else {
+      window.setTimeout(() => {
+        fulfillingRefillKeysRef.current.delete(lockKey);
+      }, 300);
+    }
 
     return { ok: true };
   };
@@ -2075,12 +2444,38 @@ export default function CareCompanionApp() {
     label: string;
     payload: Record<string, unknown>;
   }) => {
+    const queueId = createEntityId('q');
+    const rawAudio =
+      typeof item.payload.audioBase64 === 'string'
+        ? item.payload.audioBase64
+        : '';
+    const mimeType =
+      typeof item.payload.mimeType === 'string'
+        ? item.payload.mimeType
+        : typeof item.payload.audioMimeType === 'string'
+          ? item.payload.audioMimeType
+          : 'audio/webm';
+
+    const compactPayload = { ...item.payload };
+    let audioBlobKey: string | undefined;
+    if (rawAudio) {
+      audioBlobKey = `audio-${queueId}`;
+      delete compactPayload.audioBase64;
+      void putOfflineAudio(audioBlobKey, { base64: rawAudio, mimeType });
+    }
+
     setOfflineQueue((prev) => [
       ...prev,
       {
-        queueId: createEntityId('q'),
+        queueId,
         createdAt: new Date().toISOString(),
-        ...item,
+        ownerUserId: cloudUserId ?? undefined,
+        type: item.type,
+        careeId: item.careeId,
+        label: item.label,
+        payload: compactPayload,
+        ...(audioBlobKey ? { audioBlobKey } : {}),
+        attempts: 0,
       },
     ]);
   };
@@ -2550,15 +2945,32 @@ export default function CareCompanionApp() {
                   {!isOffline && offlineQueue.length > 0 && (
                     <button
                       type="button"
-                      onClick={flushOfflineQueue}
-                      className="inline-flex items-center gap-1 min-h-[44px] px-2 font-bold text-[#1F7A6F] underline"
+                      disabled={syncingQueue}
+                      onClick={() => void flushOfflineQueue(true)}
+                      className="inline-flex items-center gap-1 min-h-[44px] px-2 font-bold text-[#1F7A6F] underline disabled:opacity-50"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${
                           syncingQueue ? 'animate-spin' : ''
                         }`}
                       />
-                      <span>同步</span>
+                      <span>{syncingQueue ? '同步中...' : '立即同步'}</span>
+                    </button>
+                  )}
+                  {offlineQueue.some((i) => i.failedPermanent) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        offlineQueue
+                          .filter((i) => i.failedPermanent && i.audioBlobKey)
+                          .forEach((i) => void deleteOfflineAudio(i.audioBlobKey!));
+                        setOfflineQueue((prev) =>
+                          prev.filter((i) => !i.failedPermanent)
+                        );
+                      }}
+                      className="min-h-[44px] px-2 font-bold text-[#C53030] underline"
+                    >
+                      清除失敗項
                     </button>
                   )}
                 </div>

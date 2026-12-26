@@ -106,6 +106,8 @@ export default function VoiceRecorderControl({
   const secondsRef = useRef(0);
   const previewUrlRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const fileReaderRef = useRef<FileReader | null>(null);
+  const startingRef = useRef(false);
   const mountedRef = useRef(true);
 
   const isBusy = isProcessing || isTranscribing || isEncoding;
@@ -172,16 +174,28 @@ export default function VoiceRecorderControl({
       if (timerRef.current) window.clearInterval(timerRef.current);
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      if (fileReaderRef.current) {
+        try {
+          fileReaderRef.current.abort();
+        } catch {
+          // Ignore FileReader abort errors
+        }
+        fileReaderRef.current = null;
       }
       const rec = mediaRecorderRef.current;
       if (rec && rec.state !== 'inactive') {
         try {
           rec.onstop = null;
+          rec.onerror = null;
           rec.stop();
         } catch {
           // Ignore recorder stop errors on unmount
         }
       }
+      mediaRecorderRef.current = null;
+      chunksRef.current = [];
       releaseMicrophoneTracks();
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
@@ -239,7 +253,7 @@ export default function VoiceRecorderControl({
           error?: string;
           transcript?: string;
         };
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || abortControllerRef.current !== controller) return;
 
         if (data.apiKeyMissing) {
           const msg = data.error || NO_API_KEY_MESSAGE;
@@ -270,12 +284,14 @@ export default function VoiceRecorderControl({
         }
 
         setCanRetryTranscribe(false);
+        // 轉寫成功後釋放暫存 Base64 音訊引用以降低 Android 記憶體佔用
+        setLastPayload(null);
         onTranscribed?.({
           transcript: String(data.transcript).trim(),
           payload,
         });
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || abortControllerRef.current !== controller) return;
         const isAbort =
           err instanceof DOMException && err.name === 'AbortError';
         const msg = isAbort
@@ -286,8 +302,11 @@ export default function VoiceRecorderControl({
         onTranscribeError?.(msg);
       } finally {
         window.clearTimeout(timeoutId);
-        if (mountedRef.current) {
-          setIsTranscribing(false);
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+          if (mountedRef.current) {
+            setIsTranscribing(false);
+          }
         }
       }
     },
@@ -295,13 +314,15 @@ export default function VoiceRecorderControl({
   );
 
   const handleStart = async () => {
-    if (controlsLocked) return;
+    if (controlsLocked || startingRef.current || status === 'recording' || status === 'paused') return;
+    startingRef.current = true;
     setError(null);
     setCanRetryTranscribe(false);
 
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
     const supportIssue = checkEnvironmentSupport();
     if (supportIssue) {
+      startingRef.current = false;
       setError(supportIssue);
       return;
     }
@@ -360,64 +381,95 @@ export default function VoiceRecorderControl({
         }
       };
 
+      recorder.onerror = () => {
+        releaseMicrophoneTracks();
+        chunksRef.current = [];
+        mediaRecorderRef.current = null;
+        stopTimer();
+        if (!mountedRef.current) return;
+        setIsEncoding(false);
+        setStatus('idle');
+        setError('麥克風錄音過程發生異常，請重新錄製或改用文字輸入。');
+      };
+
       recorder.onstop = () => {
         // 停止錄音立即釋放 Android 麥克風佔用
         releaseMicrophoneTracks();
+        const savedChunks = chunksRef.current;
+        chunksRef.current = [];
+        mediaRecorderRef.current = null;
 
-        const rawMime = recorder.mimeType || supportedType || 'audio/webm';
-        const cleanMime = stripAudioMimeCodecs(rawMime);
-        const blob = new Blob(chunksRef.current, { type: cleanMime });
+        try {
+          const rawMime = recorder.mimeType || supportedType || 'audio/webm';
+          const cleanMime = stripAudioMimeCodecs(rawMime);
+          const blob = new Blob(savedChunks, { type: cleanMime });
 
-        if (!mountedRef.current) return;
-
-        if (blob.size === 0 || blob.size < MIN_RECORDED_AUDIO_BYTES) {
-          setIsEncoding(false);
-          setStatus('idle');
-          setLastPayload(null);
-          setCanRetryTranscribe(false);
-          setError(SHORT_AUDIO_ERROR_MESSAGE);
-          onTranscribeError?.(SHORT_AUDIO_ERROR_MESSAGE);
-          return;
-        }
-
-        const url = URL.createObjectURL(blob);
-        if (previewUrlRef.current) {
-          URL.revokeObjectURL(previewUrlRef.current);
-        }
-        previewUrlRef.current = url;
-        setPreviewUrl(url);
-
-        setIsEncoding(true);
-        const reader = new FileReader();
-        reader.onerror = () => {
           if (!mountedRef.current) return;
-          setIsEncoding(false);
-          setError('音訊檔案轉換失敗，請重新錄製或改用文字輸入。');
-        };
-        reader.onloadend = () => {
-          if (!mountedRef.current) return;
-          setIsEncoding(false);
-          const result = typeof reader.result === 'string' ? reader.result : '';
-          const base64 = result.includes(',') ? result.split(',')[1] : result;
-          if (!base64) {
-            setError('音訊檔案轉換失敗，請重新錄製或改用文字輸入。');
+
+          if (blob.size === 0 || blob.size < MIN_RECORDED_AUDIO_BYTES) {
+            setIsEncoding(false);
+            setStatus('idle');
+            setLastPayload(null);
+            setCanRetryTranscribe(false);
+            setError(SHORT_AUDIO_ERROR_MESSAGE);
+            onTranscribeError?.(SHORT_AUDIO_ERROR_MESSAGE);
             return;
           }
-          const payload: RecordedAudioPayload = {
-            audioBase64: base64,
-            mimeType: cleanMime,
-            durationSeconds: Math.max(1, secondsRef.current),
-            objectUrl: url,
-            byteLength: blob.size,
-          };
-          setLastPayload(payload);
-          onRecordingComplete?.(payload);
 
-          if (autoTranscribe && !isOffline) {
-            void runAutoTranscribe(payload);
+          const url = URL.createObjectURL(blob);
+          if (previewUrlRef.current) {
+            URL.revokeObjectURL(previewUrlRef.current);
           }
-        };
-        reader.readAsDataURL(blob);
+          previewUrlRef.current = url;
+          setPreviewUrl(url);
+
+          setIsEncoding(true);
+          if (fileReaderRef.current) {
+            try {
+              fileReaderRef.current.abort();
+            } catch {
+              // Ignore
+            }
+          }
+          const reader = new FileReader();
+          fileReaderRef.current = reader;
+          reader.onerror = () => {
+            if (fileReaderRef.current === reader) fileReaderRef.current = null;
+            if (!mountedRef.current) return;
+            setIsEncoding(false);
+            setError('音訊檔案轉換失敗，請重新錄製或改用文字輸入。');
+          };
+          reader.onloadend = () => {
+            if (fileReaderRef.current === reader) fileReaderRef.current = null;
+            if (!mountedRef.current) return;
+            setIsEncoding(false);
+            const result = typeof reader.result === 'string' ? reader.result : '';
+            const base64 = result.includes(',') ? result.split(',')[1] : result;
+            if (!base64) {
+              setError('音訊檔案轉換失敗，請重新錄製或改用文字輸入。');
+              return;
+            }
+            const payload: RecordedAudioPayload = {
+              audioBase64: base64,
+              mimeType: cleanMime,
+              durationSeconds: Math.max(1, secondsRef.current),
+              objectUrl: url,
+              byteLength: blob.size,
+            };
+            setLastPayload(payload);
+            onRecordingComplete?.(payload);
+
+            if (autoTranscribe && !isOffline) {
+              void runAutoTranscribe(payload);
+            }
+          };
+          reader.readAsDataURL(blob);
+        } catch {
+          if (!mountedRef.current) return;
+          setIsEncoding(false);
+          setStatus('idle');
+          setError('處理錄音檔案時發生錯誤，請重新錄製或改用文字輸入。');
+        }
       };
 
       mediaRecorderRef.current = recorder;
@@ -436,6 +488,8 @@ export default function VoiceRecorderControl({
           '無法啟用麥克風錄音，請確認裝置麥克風權限，或直接使用下方文字輸入。'
         );
       }
+    } finally {
+      startingRef.current = false;
     }
   };
 

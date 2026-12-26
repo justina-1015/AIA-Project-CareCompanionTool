@@ -114,7 +114,7 @@ export function createEmptyFamilyState(): CloudFamilyStatePayload {
   };
 }
 
-import { utf8ByteLength } from './api-utils';
+import { sanitizeTrimmedText, utf8ByteLength } from './api-utils';
 
 export class PayloadTooLargeError extends Error {
   constructor(message = '家庭同步資料超過單筆上限（900 KB），請移除過大附件後再試。') {
@@ -130,17 +130,47 @@ export class InvalidFamilyStateError extends Error {
   }
 }
 
+function isObjectWithStringId(item: unknown, idField: string): boolean {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const val = (item as Record<string, unknown>)[idField];
+  return typeof val === 'string' && val.trim().length > 0;
+}
+
 export function isValidFamilyStateShape(raw: unknown): raw is Partial<CloudFamilyStatePayload> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const obj = raw as Record<string, unknown>;
+  if (
+    !Array.isArray(obj.carees) ||
+    !Array.isArray(obj.observations) ||
+    !Array.isArray(obj.visits) ||
+    !Array.isArray(obj.prescriptions) ||
+    !Array.isArray(obj.notifications) ||
+    !Array.isArray(obj.claimedCoupons)
+  ) {
+    return false;
+  }
   return (
-    Array.isArray(obj.carees) &&
-    Array.isArray(obj.observations) &&
-    Array.isArray(obj.visits) &&
-    Array.isArray(obj.prescriptions) &&
-    Array.isArray(obj.notifications) &&
-    Array.isArray(obj.claimedCoupons)
+    obj.carees.every((c) => isObjectWithStringId(c, 'careeId')) &&
+    obj.observations.every((o) => isObjectWithStringId(o, 'observationId')) &&
+    obj.visits.every((v) => isObjectWithStringId(v, 'visitId')) &&
+    obj.prescriptions.every((p) => isObjectWithStringId(p, 'prescriptionId')) &&
+    obj.notifications.every((n) => isObjectWithStringId(n, 'id')) &&
+    obj.claimedCoupons.every((c) => isObjectWithStringId(c, 'couponCode'))
   );
+}
+
+/**
+ * 清理過期 sessions（於登入／註冊時順帶執行，避免 GET 請求產生寫入開銷）
+ */
+async function cleanupExpiredSessions(db: D1Database, nowIso: string): Promise<void> {
+  try {
+    await db
+      .prepare('DELETE FROM sessions WHERE expires_at < ?')
+      .bind(nowIso)
+      .run();
+  } catch {
+    // Non-critical housekeeping
+  }
 }
 
 function sanitizeIncomingState(
@@ -305,11 +335,23 @@ export async function getFamilyBundle(params: {
     };
   }
 
+  const parsedState = parseFamilyStateJson(stateRow.state_json);
+  // 嚴格由 users.family_id 推導家庭成員對被照護者的授權名單，避免加入家庭時寫入衝突造成授權遺漏
+  const memberIds = members.map((m) => m.userId);
+  const derivedCarees = parsedState.carees.map((c) => ({
+    ...c,
+    familyId: params.family.familyId,
+    authorizedUserIds: [...new Set([...(c.authorizedUserIds ?? []), ...memberIds])],
+  }));
+
   return {
     user: params.user,
     family: params.family,
     members,
-    state: parseFamilyStateJson(stateRow.state_json),
+    state: {
+      ...parsedState,
+      carees: derivedCarees,
+    },
     version: stateRow.version,
     updatedAt: stateRow.updated_at,
     updatedByName: stateRow.updated_by_name,
@@ -328,14 +370,11 @@ export async function registerUserAndFamily(input: {
   | { ok: true; sessionToken: string; bundle: CloudFamilyBundle }
   | { ok: false; status: number; error: string }
 > {
-  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
-  const displayName =
-    typeof input.displayName === 'string' ? input.displayName.trim() : '';
+  const email = sanitizeTrimmedText(input.email).toLowerCase();
+  const displayName = sanitizeTrimmedText(input.displayName);
   const password = typeof input.password === 'string' ? input.password : '';
-  const inviteCode =
-    typeof input.inviteCode === 'string' && input.inviteCode.trim()
-      ? input.inviteCode.trim().toUpperCase()
-      : undefined;
+  const inviteCodeRaw = sanitizeTrimmedText(input.inviteCode).toUpperCase();
+  const inviteCode = inviteCodeRaw || undefined;
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return { ok: false, status: 400, error: '請輸入有效的 Email 格式。' };
@@ -356,7 +395,6 @@ export async function registerUserAndFamily(input: {
     return { ok: false, status: 409, error: '此 Email 已經註冊過，請直接登入。' };
   }
 
-  const { hashHex, saltHex, iterations } = await hashPassword(password);
   const now = new Date().toISOString();
   const userId = `usr-${crypto.randomUUID().slice(0, 12)}`;
   const sessionToken = generateSessionToken();
@@ -369,7 +407,9 @@ export async function registerUserAndFamily(input: {
   let familyName: string;
   let familyInviteCode: string;
   let role: FamilyMemberRole;
+  let preparedInitialState: CloudFamilyStatePayload | null = null;
 
+  // 所有欄位、邀請碼與 initialState 驗證全數移至 PBKDF2 之前，防止垃圾請求耗盡 Workers CPU
   if (inviteCode) {
     const targetFamily = await db
       .prepare('SELECT family_id, name, invite_code FROM families WHERE invite_code = ?')
@@ -378,90 +418,13 @@ export async function registerUserAndFamily(input: {
     if (!targetFamily) {
       return { ok: false, status: 404, error: '找不到此家庭邀請碼，請確認後再試。' };
     }
-
     familyId = targetFamily.family_id;
     familyName = targetFamily.name;
     familyInviteCode = targetFamily.invite_code;
     role = input.role && input.role !== 'PRIMARY_CAREGIVER' ? input.role : 'CO_CAREGIVER';
-
-    // 讓新加入的家人立即擁有家庭既有被照護者的授權檢視權
-    const stateRow = await db
-      .prepare('SELECT * FROM family_states WHERE family_id = ?')
-      .bind(familyId)
-      .first<FamilyStateRow>();
-
-    const statements: D1PreparedStatement[] = [
-      db
-        .prepare(
-          `INSERT INTO users (
-            user_id, email, display_name, password_hash, password_salt,
-            password_iterations, family_id, role, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          userId,
-          email,
-          displayName,
-          hashHex,
-          saltHex,
-          iterations,
-          familyId,
-          role,
-          now,
-          now
-        ),
-      db
-        .prepare(
-          `INSERT INTO sessions (token_hash, user_id, family_id, expires_at, created_at)
-           VALUES (?, ?, ?, ?, ?)`
-        )
-        .bind(tokenHash, userId, familyId, expiresAt, now),
-    ];
-
-    await db.batch(statements);
-
-    // 樂觀鎖更新既有被照護者授權名單：避免覆寫同時進行的家庭編輯
-    if (stateRow) {
-      let currentRow: FamilyStateRow | null = stateRow;
-      for (let attempt = 0; attempt < 3 && currentRow; attempt++) {
-        const currentState = parseFamilyStateJson(currentRow.state_json);
-        const updatedCarees = currentState.carees.map((c) => ({
-          ...c,
-          authorizedUserIds: [...new Set([...(c.authorizedUserIds ?? []), userId])],
-        }));
-        const nextState: CloudFamilyStatePayload = {
-          ...currentState,
-          carees: updatedCarees,
-        };
-        const updated = await db
-          .prepare(
-            `UPDATE family_states
-             SET state_json = ?, version = version + 1, updated_by_user_id = ?, updated_by_name = ?, updated_at = ?
-             WHERE family_id = ? AND version = ?
-             RETURNING version`
-          )
-          .bind(
-            JSON.stringify(nextState),
-            userId,
-            displayName,
-            now,
-            familyId,
-            currentRow.version
-          )
-          .first<{ version: number }>();
-        if (updated) break;
-        currentRow = await db
-          .prepare('SELECT * FROM family_states WHERE family_id = ?')
-          .bind(familyId)
-          .first<FamilyStateRow>();
-      }
-    }
-
-    await writeAuditLog({ familyId, userId, action: 'JOIN_FAMILY' });
   } else {
     familyId = `fam-${crypto.randomUUID().slice(0, 12)}`;
-    const rawFamilyName =
-      typeof input.familyName === 'string' ? input.familyName.trim() : '';
+    const rawFamilyName = sanitizeTrimmedText(input.familyName);
     if (rawFamilyName.length > 64) {
       return { ok: false, status: 400, error: '家庭名稱請勿超過 64 個字元。' };
     }
@@ -469,68 +432,142 @@ export async function registerUserAndFamily(input: {
     familyInviteCode = generateInviteCode();
     role = 'PRIMARY_CAREGIVER';
 
-    let initialState: CloudFamilyStatePayload;
     if (input.initialState !== undefined && input.initialState !== null) {
       if (!isValidFamilyStateShape(input.initialState)) {
         return { ok: false, status: 400, error: '匯入的家庭資料格式不正確。' };
       }
-      initialState = sanitizeIncomingState(input.initialState, userId, familyId);
-      if (utf8ByteLength(JSON.stringify(initialState)) > 900_000) {
+      preparedInitialState = sanitizeIncomingState(input.initialState, userId, familyId);
+      if (utf8ByteLength(JSON.stringify(preparedInitialState)) > 900_000) {
         return { ok: false, status: 413, error: '匯入的家庭資料超過上限（900 KB）。' };
       }
+      if (preparedInitialState.carees.length > 0) {
+        preparedInitialState.claimedCoupons = preparedInitialState.claimedCoupons.map(
+          (coupon) => ({
+            ...coupon,
+            ownerUserId: userId,
+          })
+        );
+      }
     } else {
-      initialState = createEmptyFamilyState();
+      preparedInitialState = createEmptyFamilyState();
+    }
+  }
+
+  // 所有參數通過驗證後才執行 100k PBKDF2 雜湊
+  const { hashHex, saltHex, iterations } = await hashPassword(password);
+
+  if (inviteCode) {
+    try {
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO users (
+              user_id, email, display_name, password_hash, password_salt,
+              password_iterations, family_id, role, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            userId,
+            email,
+            displayName,
+            hashHex,
+            saltHex,
+            iterations,
+            familyId,
+            role,
+            now,
+            now
+          ),
+        db
+          .prepare(
+            `INSERT INTO sessions (token_hash, user_id, family_id, expires_at, created_at)
+             VALUES (?, ?, ?, ?, ?)`
+          )
+          .bind(tokenHash, userId, familyId, expiresAt, now),
+      ]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('UNIQUE') || msg.includes('SQLITE_CONSTRAINT')) {
+        return { ok: false, status: 409, error: '此 Email 已經註冊過，請直接登入。' };
+      }
+      throw err;
     }
 
-    // 若匯入本機示範資料，將原有示範照護對象與優惠券歸戶給新建立的主帳號
-    if (input.initialState && initialState.carees.length > 0) {
-      initialState.claimedCoupons = initialState.claimedCoupons.map((coupon) => ({
-        ...coupon,
-        ownerUserId: userId,
-      }));
+    await cleanupExpiredSessions(db, now);
+    await writeAuditLog({ familyId, userId, action: 'JOIN_FAMILY' });
+  } else {
+    let inserted = false;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidateInviteCode = attempt === 0 ? familyInviteCode : generateInviteCode();
+      try {
+        await db.batch([
+          db
+            .prepare(
+              `INSERT INTO families (family_id, name, invite_code, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?)`
+            )
+            .bind(familyId, familyName, candidateInviteCode, now, now),
+          db
+            .prepare(
+              `INSERT INTO users (
+                user_id, email, display_name, password_hash, password_salt,
+                password_iterations, family_id, role, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(
+              userId,
+              email,
+              displayName,
+              hashHex,
+              saltHex,
+              iterations,
+              familyId,
+              role,
+              now,
+              now
+            ),
+          db
+            .prepare(
+              `INSERT INTO family_states (
+                family_id, state_json, version, updated_by_user_id, updated_by_name, updated_at
+              ) VALUES (?, ?, 1, ?, ?, ?)`
+            )
+            .bind(
+              familyId,
+              JSON.stringify(preparedInitialState ?? createEmptyFamilyState()),
+              userId,
+              displayName,
+              now
+            ),
+          db
+            .prepare(
+              `INSERT INTO sessions (token_hash, user_id, family_id, expires_at, created_at)
+               VALUES (?, ?, ?, ?, ?)`
+            )
+            .bind(tokenHash, userId, familyId, expiresAt, now),
+        ]);
+        familyInviteCode = candidateInviteCode;
+        inserted = true;
+        break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('users.email')) {
+          return { ok: false, status: 409, error: '此 Email 已經註冊過，請直接登入。' };
+        }
+        if (msg.includes('families.invite_code') && attempt < 4) {
+          continue;
+        }
+        if (msg.includes('UNIQUE') || msg.includes('SQLITE_CONSTRAINT')) {
+          return { ok: false, status: 409, error: '此 Email 已經註冊過，請直接登入。' };
+        }
+        throw err;
+      }
+    }
+    if (!inserted) {
+      return { ok: false, status: 500, error: '建立家庭邀請碼時發生衝突，請稍後再試。' };
     }
 
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO families (family_id, name, invite_code, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?)`
-        )
-        .bind(familyId, familyName, familyInviteCode, now, now),
-      db
-        .prepare(
-          `INSERT INTO users (
-            user_id, email, display_name, password_hash, password_salt,
-            password_iterations, family_id, role, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          userId,
-          email,
-          displayName,
-          hashHex,
-          saltHex,
-          iterations,
-          familyId,
-          role,
-          now,
-          now
-        ),
-      db
-        .prepare(
-          `INSERT INTO family_states (
-            family_id, state_json, version, updated_by_user_id, updated_by_name, updated_at
-          ) VALUES (?, ?, 1, ?, ?, ?)`
-        )
-        .bind(familyId, JSON.stringify(initialState), userId, displayName, now),
-      db
-        .prepare(
-          `INSERT INTO sessions (token_hash, user_id, family_id, expires_at, created_at)
-           VALUES (?, ?, ?, ?, ?)`
-        )
-        .bind(tokenHash, userId, familyId, expiresAt, now),
-    ]);
-
+    await cleanupExpiredSessions(db, now);
     await writeAuditLog({ familyId, userId, action: 'REGISTER' });
   }
 
@@ -606,6 +643,8 @@ export async function authenticateUser(input: {
     )
     .bind(tokenHash, userRow.user_id, userRow.family_id, expiresAt, now)
     .run();
+
+  await cleanupExpiredSessions(db, now);
 
   await writeAuditLog({
     familyId: userRow.family_id,
@@ -756,5 +795,177 @@ export async function saveFamilyStateWithVersion(params: {
     updatedAt: latest.updated_at,
     updatedByName: latest.updated_by_name,
     state: parseFamilyStateJson(latest.state_json),
+  };
+}
+
+/**
+ * 單筆慢箋原子核銷（避免多位家人在 600ms 內同時標記已領藥造成整包覆蓋或重複核銷）
+ */
+export async function fulfillRefillAtomically(params: {
+  familyId: string;
+  userId: string;
+  displayName: string;
+  prescriptionId: string;
+  refillSequence: 1 | 2 | 3;
+  notification?: FamilyNotification;
+}): Promise<
+  | {
+      ok: true;
+      version: number;
+      updatedAt: string;
+      updatedByName: string;
+      state: CloudFamilyStatePayload;
+    }
+  | {
+      ok: false;
+      status: 404 | 409;
+      error: string;
+      version: number;
+      updatedAt: string;
+      updatedByName: string;
+      state: CloudFamilyStatePayload;
+    }
+> {
+  const db = getHealthDb();
+  const now = new Date().toISOString();
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const row = await db
+      .prepare('SELECT * FROM family_states WHERE family_id = ?')
+      .bind(params.familyId)
+      .first<FamilyStateRow>();
+    if (!row) {
+      const empty = createEmptyFamilyState();
+      return {
+        ok: false,
+        status: 404,
+        error: '找不到雲端家庭資料，請重新整理後再試。',
+        version: 1,
+        updatedAt: now,
+        updatedByName: params.displayName,
+        state: empty,
+      };
+    }
+
+    const current = parseFamilyStateJson(row.state_json);
+    const rx = current.prescriptions.find(
+      (p) => p.prescriptionId === params.prescriptionId
+    );
+    if (!rx) {
+      return {
+        ok: false,
+        status: 404,
+        error: '找不到此筆慢性病處方箋紀錄。',
+        version: row.version,
+        updatedAt: row.updated_at,
+        updatedByName: row.updated_by_name,
+        state: current,
+      };
+    }
+
+    const period = rx.refills.find(
+      (p) => p.refillSequence === params.refillSequence
+    );
+    if (!period) {
+      return {
+        ok: false,
+        status: 404,
+        error: '找不到此領藥期次。',
+        version: row.version,
+        updatedAt: row.updated_at,
+        updatedByName: row.updated_by_name,
+        state: current,
+      };
+    }
+
+    if (period.status === 'COMPLETED') {
+      const who = period.fulfilledByDisplayName || '其他家人';
+      return {
+        ok: false,
+        status: 409,
+        error: `「${who}」已經完成第 ${params.refillSequence} 次領藥，已為您阻擋重複核銷！`,
+        version: row.version,
+        updatedAt: row.updated_at,
+        updatedByName: row.updated_by_name,
+        state: current,
+      };
+    }
+
+    const nextPrescriptions = current.prescriptions.map((p) => {
+      if (p.prescriptionId !== params.prescriptionId) return p;
+      return {
+        ...p,
+        refills: p.refills.map((rp) =>
+          rp.refillSequence === params.refillSequence
+            ? {
+                ...rp,
+                status: 'COMPLETED' as const,
+                fulfilledByUserId: params.userId,
+                fulfilledByDisplayName: params.displayName,
+                fulfilledAt: now,
+                remindersCancelled: true,
+                version: (rp.version ?? 1) + 1,
+              }
+            : rp
+        ),
+      };
+    });
+
+    const nextNotifications =
+      params.notification &&
+      !current.notifications.some((n) => n.id === params.notification!.id)
+        ? [params.notification, ...current.notifications].slice(0, 120)
+        : current.notifications;
+
+    const nextState: CloudFamilyStatePayload = {
+      ...current,
+      prescriptions: nextPrescriptions,
+      notifications: nextNotifications,
+    };
+
+    const updated = await db
+      .prepare(
+        `UPDATE family_states
+         SET state_json = ?,
+             version = version + 1,
+             updated_by_user_id = ?,
+             updated_by_name = ?,
+             updated_at = ?
+         WHERE family_id = ? AND version = ?
+         RETURNING version, updated_at, updated_by_name`
+      )
+      .bind(
+        JSON.stringify(nextState),
+        params.userId,
+        params.displayName,
+        now,
+        params.familyId,
+        row.version
+      )
+      .first<{ version: number; updated_at: string; updated_by_name: string }>();
+
+    if (updated) {
+      return {
+        ok: true,
+        version: updated.version,
+        updatedAt: updated.updated_at,
+        updatedByName: updated.updated_by_name,
+        state: nextState,
+      };
+    }
+  }
+
+  const latest = await db
+    .prepare('SELECT * FROM family_states WHERE family_id = ?')
+    .bind(params.familyId)
+    .first<FamilyStateRow>();
+  return {
+    ok: false,
+    status: 409,
+    error: '多位家人同時更新中，請稍後再試一次。',
+    version: latest?.version ?? 1,
+    updatedAt: latest?.updated_at ?? now,
+    updatedByName: latest?.updated_by_name ?? params.displayName,
+    state: latest ? parseFamilyStateJson(latest.state_json) : createEmptyFamilyState(),
   };
 }

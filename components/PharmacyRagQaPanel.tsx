@@ -65,6 +65,7 @@ export default function PharmacyRagQaPanel({
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<QaMessage[]>([]);
   const nextMsgIdRef = useRef(1);
+  const submittingRef = useRef(false);
 
   const starterPrompts =
     audience === 'PHARMACY_PARTNER'
@@ -72,9 +73,10 @@ export default function PharmacyRagQaPanel({
       : DEFAULT_FAMILY_PROMPTS;
 
   const submitQuestion = async (rawQ: string) => {
-    const trimmed = rawQ.trim();
-    if (!trimmed || loading) return;
+    const trimmed = rawQ.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '').trim();
+    if (!trimmed || loading || submittingRef.current) return;
 
+    submittingRef.current = true;
     setError(null);
     setQuestion('');
     const userMsg: QaMessage = {
@@ -82,7 +84,7 @@ export default function PharmacyRagQaPanel({
       role: 'user',
       text: trimmed,
     };
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => [...prev, userMsg].slice(-50));
     setLoading(true);
 
     try {
@@ -113,7 +115,7 @@ export default function PharmacyRagQaPanel({
         isMedicalRedirect: data.isMedicalRedirect,
         suggestedFollowUps: data.suggestedFollowUps ?? [],
       };
-      setMessages((prev) => [...prev, botMsg]);
+      setMessages((prev) => [...prev, botMsg].slice(-50));
     } catch (err) {
       setError(
         isAbortOrTimeoutError(err)
@@ -123,6 +125,7 @@ export default function PharmacyRagQaPanel({
             : '門市資訊查詢失敗，請稍後再試。'
       );
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

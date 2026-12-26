@@ -69,6 +69,7 @@ export default function RealPharmacyLeafletMap({
   // Initialize Leaflet map once on client
   useEffect(() => {
     let cancelled = false;
+    let invalidateTimer: number | null = null;
 
     void (async () => {
       const container = containerRef.current;
@@ -96,7 +97,8 @@ export default function RealPharmacyLeafletMap({
       layerGroupRef.current = group;
 
       // Ensure tiles fill container after layout/modal animation settles
-      window.setTimeout(() => {
+      invalidateTimer = window.setTimeout(() => {
+        invalidateTimer = null;
         if (!cancelled && mapRef.current) {
           mapRef.current.invalidateSize();
         }
@@ -114,6 +116,10 @@ export default function RealPharmacyLeafletMap({
 
     return () => {
       cancelled = true;
+      if (invalidateTimer !== null) {
+        window.clearTimeout(invalidateTimer);
+        invalidateTimer = null;
+      }
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -219,8 +225,10 @@ export default function RealPharmacyLeafletMap({
     };
 
     if (!syncMarkers()) {
+      let attempts = 0;
       const retry = window.setInterval(() => {
-        if (syncMarkers()) {
+        attempts += 1;
+        if (syncMarkers() || attempts >= 60) {
           window.clearInterval(retry);
         }
       }, 80);

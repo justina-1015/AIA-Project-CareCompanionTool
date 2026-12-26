@@ -55,6 +55,9 @@ interface PrescriptionsTabProps {
   onJumpToHome?: () => void;
 }
 
+let inFlightClaimAll = false;
+const inFlightClaimIds = new Set<string>();
+
 /**
  * 單一職責：「藥局與優惠」分頁（聚焦於鄰近藥局地圖／列表切換、精簡門市優惠卡與已存優惠券）
  */
@@ -189,9 +192,6 @@ export default function PrescriptionsTab({
     return map;
   }, [claimedCoupons]);
 
-  const findClaimedCoupon = (pharmacy: PharmacyPartner) =>
-    claimedByPharmacyId.get(pharmacy.pharmacyId) ?? null;
-
   const isCouponClaimed = (pharmacy: PharmacyPartner) =>
     claimedByPharmacyId.has(pharmacy.pharmacyId);
 
@@ -206,53 +206,36 @@ export default function PrescriptionsTab({
   );
 
   const handleClaimAllCoupons = async () => {
-    if (claimingAll) return;
+    if (claimingAll || inFlightClaimAll) return;
     if (unclaimedPharmacies.length === 0) {
       onChangeSubTab('vouchers');
       return;
     }
 
+    inFlightClaimAll = true;
     setClaimingAll(true);
-    const newlyClaimed: ClaimedAttribution[] = [];
-    let failedCount = 0;
 
     try {
-      // Gentle batch size (4) to avoid hammering Workers/D1 concurrently
-      const batchSize = 4;
-      for (let i = 0; i < unclaimedPharmacies.length; i += batchSize) {
-        if (!mountedRef.current) break;
-        const batch = unclaimedPharmacies.slice(i, i + batchSize);
-        const results = await Promise.allSettled(
-          batch.map(async (pharmacy) => {
-            const res = await fetchWithTimeout(
-              '/api/v1/ads/attributions',
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ pharmacyId: pharmacy.pharmacyId }),
-              },
-              18_000
-            );
-            const data = await parseJsonSafe<{
-              attribution?: ClaimedAttribution;
-            }>(res);
-            if (!res.ok || !data.attribution) {
-              throw new Error('claim failed');
-            }
-            return data.attribution;
-          })
-        );
-        for (const r of results) {
-          if (r.status === 'fulfilled') {
-            newlyClaimed.push(r.value);
-          } else {
-            failedCount += 1;
-          }
-        }
-      }
-
+      // 單一 Batch API 呼叫取代原本 5 波 × 4 併發請求
+      const res = await fetchWithTimeout(
+        '/api/v1/ads/attributions',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pharmacyIds: unclaimedPharmacies.map((p) => p.pharmacyId),
+          }),
+        },
+        22_000
+      );
+      const data = await parseJsonSafe<{
+        attributions?: ClaimedAttribution[];
+        error?: string;
+      }>(res);
       if (!mountedRef.current) return;
-      if (newlyClaimed.length > 0) {
+
+      const newlyClaimed = Array.isArray(data.attributions) ? data.attributions : [];
+      if (res.ok && newlyClaimed.length > 0) {
         if (onCouponsClaimedBatch) {
           onCouponsClaimedBatch(newlyClaimed);
         } else {
@@ -261,29 +244,35 @@ export default function PrescriptionsTab({
           }
         }
         setFeedbackAlert({
-          tone: failedCount > 0 ? 'apricot' : 'mist',
-          message:
-            failedCount > 0
-              ? `已領取 ${newlyClaimed.length} 張優惠券（存入「已存優惠券」），另有 ${failedCount} 張暫時失敗，請稍後再試。`
-              : `已一鍵領取 ${newlyClaimed.length} 張優惠券，全數存入「已存優惠券」！`,
+          tone: 'mist',
+          message: `已一鍵領取 ${newlyClaimed.length} 張優惠券，全數存入「已存優惠券」！`,
           action: 'vouchers',
         });
-      } else if (failedCount > 0) {
+      } else {
         setFeedbackAlert({
           tone: 'rose',
-          message: '目前無法領取優惠券，請稍後再試一次。',
+          message: data.error || '目前無法領取優惠券，請稍後再試一次。',
         });
       }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setFeedbackAlert({
+        tone: 'rose',
+        message: isAbortOrTimeoutError(err)
+          ? '一鍵領取優惠券逾時，請稍後再試一次。'
+          : '目前無法領取優惠券，請稍後再試一次。',
+      });
     } finally {
+      inFlightClaimAll = false;
       if (mountedRef.current) {
         setClaimingAll(false);
       }
     }
   };
 
-  const handleClaimCoupon = async (pharmacy: PharmacyPartner) => {
-    if (claimingAll) return;
-    const existing = findClaimedCoupon(pharmacy);
+  const handleClaimCoupon = React.useCallback(async (pharmacy: PharmacyPartner) => {
+    if (claimingAll || inFlightClaimAll) return;
+    const existing = claimedByPharmacyId.get(pharmacy.pharmacyId) ?? null;
     if (existing) {
       setFeedbackAlert({
         tone: 'mist',
@@ -293,7 +282,8 @@ export default function PrescriptionsTab({
       return;
     }
 
-    if (claimingId === pharmacy.pharmacyId) return;
+    if (claimingId === pharmacy.pharmacyId || inFlightClaimIds.has(pharmacy.pharmacyId)) return;
+    inFlightClaimIds.add(pharmacy.pharmacyId);
     setClaimingId(pharmacy.pharmacyId);
     try {
       const res = await fetchWithTimeout(
@@ -330,11 +320,12 @@ export default function PrescriptionsTab({
           : '網路連線異常，領取優惠券失敗，請稍後再試。',
       });
     } finally {
+      inFlightClaimIds.delete(pharmacy.pharmacyId);
       if (mountedRef.current) {
         setClaimingId(null);
       }
     }
-  };
+  }, [claimingAll, claimedByPharmacyId, claimingId, onChangeSubTab, onCouponClaimed]);
 
   const handleConfirmPharmacyForRx = (
     prescriptionId: string,

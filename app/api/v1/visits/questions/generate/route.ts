@@ -1,12 +1,16 @@
 import { Type } from '@google/genai';
-import { requireFamilyAiSession } from '@/lib/ai-route-guard';
-import { isPlainObject, jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import { MAX_TEXT_AI_JSON_BYTES, requireFamilyAiSession } from '@/lib/ai-route-guard';
 import {
-  formatGeminiError,
-  GeminiTimeoutError,
+  checkRateLimit,
+  isPlainObject,
+  jsonNoStore,
+  parseJsonObject,
+  sanitizeTrimmedText,
+} from '@/lib/api-utils';
+import {
+  classifyGeminiErrorStatus,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
 } from '@/lib/gemini';
 import { toTraditionalChinese } from '@/lib/zh-tw';
 import { AI_DISCLAIMER, NO_API_KEY_MESSAGE } from '@/lib/types';
@@ -17,13 +21,16 @@ export async function POST(request: Request) {
   const auth = await requireFamilyAiSession(request);
   if (!auth.ok) return auth.response;
 
-  const parsedBody = await parseJsonObject(request);
+  const rl = checkRateLimit(`ai:qgen:${auth.session.userId}`, {
+    maxRequests: 20,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
+  const parsedBody = await parseJsonObject(request, MAX_TEXT_AI_JSON_BYTES);
   if (!parsedBody.ok) return parsedBody.response;
 
-  const careeName =
-    typeof parsedBody.data.careeName === 'string'
-      ? parsedBody.data.careeName.trim().slice(0, 64)
-      : '';
+  const careeName = sanitizeTrimmedText(parsedBody.data.careeName).slice(0, 64);
   if (!careeName) {
     return jsonNoStore(
       { error: '缺少就醫者基本資訊，無法產出提問。' },
@@ -178,36 +185,28 @@ ${
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
-    if (err instanceof GeminiTimeoutError) {
-      return jsonNoStore(
-        {
-          aiConnected: false,
-          apiKeyMissing: false,
-          questions: [],
-          error: 'AI 提問產出逾時，請稍後再試一次。',
-        },
-        { status: 504 }
-      );
-    }
-    if (isApiKeyError(err)) {
-      return jsonNoStore(
-        {
-          aiConnected: false,
-          apiKeyMissing: true,
-          questions: [],
-          message: NO_API_KEY_MESSAGE,
-        },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      'AI 提問產出暫時失敗，請稍後再試。'
+    );
     return jsonNoStore(
       {
         aiConnected: false,
-        apiKeyMissing: false,
+        apiKeyMissing: Boolean(classified.isApiKeyMissing),
+        ...(classified.isTimeout ? { timedOut: true } : {}),
+        ...(classified.retryAfterSeconds
+          ? { retryAfterSeconds: classified.retryAfterSeconds }
+          : {}),
         questions: [],
-        error: formatGeminiError(err, 'AI 提問產出暫時失敗，請稍後再試。'),
+        error: classified.message,
+        ...(classified.isApiKeyMissing ? { message: classified.message } : {}),
       },
-      { status: 502 }
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

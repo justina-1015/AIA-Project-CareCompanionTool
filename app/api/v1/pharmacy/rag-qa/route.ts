@@ -1,7 +1,10 @@
 import {
   asOptionalTrimmedString,
+  checkRateLimit,
+  getClientIp,
   jsonNoStore,
   parseJsonObject,
+  sanitizeTrimmedText,
 } from '@/lib/api-utils';
 import {
   generateContentWithRetry,
@@ -154,17 +157,23 @@ function buildFallbackGroundedResponse(
 }
 
 export async function POST(request: Request) {
-  const parsed = await parseJsonObject(request);
+  const rl = checkRateLimit(`rag-qa:${getClientIp(request)}`, {
+    maxRequests: 30,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
+  const parsed = await parseJsonObject(request, 64 * 1024);
   if (!parsed.ok) return parsed.response;
 
-  const rawQuestion = parsed.data.question;
-  if (typeof rawQuestion !== 'string' || !rawQuestion.trim()) {
+  const rawQuestion = sanitizeTrimmedText(parsed.data.question);
+  if (!rawQuestion) {
     return jsonNoStore(
       { error: '請輸入您想詢問的藥局服務、營業時間、設施或非處方照護用品問題。' },
       { status: 400 }
     );
   }
-  const question = rawQuestion.trim().slice(0, 300);
+  const question = rawQuestion.slice(0, 300);
   const audience =
     parsed.data.audience === 'PHARMACY_PARTNER' || parsed.data.audience === 'FAMILY'
       ? parsed.data.audience

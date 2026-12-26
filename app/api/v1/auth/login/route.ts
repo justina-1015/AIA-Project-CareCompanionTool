@@ -1,4 +1,4 @@
-import { jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import { checkRateLimit, getClientIp, jsonNoStore, parseJsonObject } from '@/lib/api-utils';
 import { buildSessionSetCookie, isSameOriginRequest } from '@/lib/health-auth';
 import { authenticateUser } from '@/lib/health-db';
 
@@ -9,7 +9,13 @@ export async function POST(request: Request) {
     return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
   }
 
-  const parsed = await parseJsonObject(request);
+  const rl = checkRateLimit(`auth:login:${getClientIp(request)}`, {
+    maxRequests: 15,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
+  const parsed = await parseJsonObject(request, 16 * 1024);
   if (!parsed.ok) return parsed.response;
 
   try {

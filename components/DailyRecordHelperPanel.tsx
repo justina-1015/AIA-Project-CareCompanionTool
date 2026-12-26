@@ -185,6 +185,10 @@ export default function DailyRecordHelperPanel({
   const draftCardRef = useRef<HTMLDivElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const fileReaderRef = useRef<FileReader | null>(null);
+  const startingRef = useRef(false);
+  const sendingTextRef = useRef(false);
+  const committingDraftRef = useRef(false);
   const didMountRef = useRef(false);
   const mountedRef = useRef(true);
   const msgSeqRef = useRef(1);
@@ -262,6 +266,15 @@ export default function DailyRecordHelperPanel({
       if (timerRef.current) window.clearInterval(timerRef.current);
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      if (fileReaderRef.current) {
+        try {
+          fileReaderRef.current.abort();
+        } catch {
+          // Ignore
+        }
+        fileReaderRef.current = null;
       }
       if (
         mediaRecorderRef.current &&
@@ -269,11 +282,14 @@ export default function DailyRecordHelperPanel({
       ) {
         try {
           mediaRecorderRef.current.onstop = null;
+          mediaRecorderRef.current.onerror = null;
           mediaRecorderRef.current.stop();
         } catch {
           // Ignore stop errors on unmount
         }
       }
+      mediaRecorderRef.current = null;
+      chunksRef.current = [];
       releaseMicrophoneTracks();
     };
   }, [releaseMicrophoneTracks]);
@@ -397,25 +413,32 @@ export default function DailyRecordHelperPanel({
 
   const handleSendText = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (isBusy) return;
-    const trimmed = inputText.trim();
+    if (isBusy || sendingTextRef.current) return;
+    const trimmed = inputText.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '').trim();
     if (!trimmed) return;
-    setVoiceNoteError(null);
-    appendBubble({ sender: 'user', text: trimmed, badge: '文字訊息' });
-    setInputText('');
+    sendingTextRef.current = true;
+    try {
+      setVoiceNoteError(null);
+      appendBubble({ sender: 'user', text: trimmed, badge: '文字訊息' });
+      setInputText('');
 
-    const check = detectLikelyChatOrQuestion(trimmed);
-    if (check.isLikelyChatOrQuery) {
-      appendBubble({
-        sender: 'helper',
-        badge: '未存入提醒 · 非對話問答機器人',
-        text: `提醒您：我不是對話或問答軟體，無法回答問題或幫您即時產出摘要喔！我只能單純幫您把「日常身體感受與觀察」存進時間軸。\n\n您剛剛輸入的內容偵測為「${check.reason}」，因此【尚未存入】「${activeCaree.nickname}」的日常紀錄。\n• 若想回顧歷次紀錄，請切換上方「家人共同紀錄」分頁。\n• 若這確實是您想保留的觀察筆記，請再點下方「仍要存入這筆紀錄」。`,
-        interceptedText: trimmed,
-      });
-      return;
+      const check = detectLikelyChatOrQuestion(trimmed);
+      if (check.isLikelyChatOrQuery) {
+        appendBubble({
+          sender: 'helper',
+          badge: '未存入提醒 · 非對話問答機器人',
+          text: `提醒您：我不是對話或問答軟體，無法回答問題或幫您即時產出摘要喔！我只能單純幫您把「日常身體感受與觀察」存進時間軸。\n\n您剛剛輸入的內容偵測為「${check.reason}」，因此【尚未存入】「${activeCaree.nickname}」的日常紀錄。\n• 若想回顧歷次紀錄，請切換上方「家人共同紀錄」分頁。\n• 若這確實是您想保留的觀察筆記，請再點下方「仍要存入這筆紀錄」。`,
+          interceptedText: trimmed,
+        });
+        return;
+      }
+
+      commitObservation(trimmed, 'TEXT', false);
+    } finally {
+      window.setTimeout(() => {
+        sendingTextRef.current = false;
+      }, 150);
     }
-
-    commitObservation(trimmed, 'TEXT', false);
   };
 
   const transcribeDailyAudio = useCallback(
@@ -451,7 +474,7 @@ export default function DailyRecordHelperPanel({
           error?: string;
           transcript?: string;
         };
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || abortControllerRef.current !== fetchController) return;
 
         if (data.apiKeyMissing) {
           setVoiceNoteError(NO_API_KEY_MESSAGE);
@@ -483,9 +506,11 @@ export default function DailyRecordHelperPanel({
           badge: '國台語語音',
         });
         setCanRetryTranscribe(false);
+        // 轉寫成功後釋放暫存 Base64 音訊
+        setLastAudio(null);
         applyTranscriptToDraft(String(data.transcript));
       } catch (err) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || abortControllerRef.current !== fetchController) return;
         const isAbort =
           err instanceof DOMException && err.name === 'AbortError';
         setVoiceNoteError(
@@ -496,8 +521,11 @@ export default function DailyRecordHelperPanel({
         setCanRetryTranscribe(true);
       } finally {
         window.clearTimeout(fetchTimeoutId);
-        if (mountedRef.current) {
-          setTranscribing(false);
+        if (abortControllerRef.current === fetchController) {
+          abortControllerRef.current = null;
+          if (mountedRef.current) {
+            setTranscribing(false);
+          }
         }
       }
     },
@@ -505,7 +533,8 @@ export default function DailyRecordHelperPanel({
   );
 
   const startVoiceRecording = async () => {
-    if (isBusy || recording) return;
+    if (isBusy || recording || startingRef.current) return;
+    startingRef.current = true;
     setVoiceNoteError(null);
     setCanRetryTranscribe(false);
     setPendingVoiceDraft(null);
@@ -514,6 +543,7 @@ export default function DailyRecordHelperPanel({
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
     const supportIssue = checkEnvironment();
     if (supportIssue) {
+      startingRef.current = false;
       setVoiceNoteError(supportIssue);
       return;
     }
@@ -566,75 +596,108 @@ export default function DailyRecordHelperPanel({
         if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
       };
 
+      recorder.onerror = () => {
+        releaseMicrophoneTracks();
+        chunksRef.current = [];
+        mediaRecorderRef.current = null;
+        if (timerRef.current) {
+          window.clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        if (!mountedRef.current) return;
+        setRecording(false);
+        setIsEncoding(false);
+        setVoiceNoteError('麥克風錄音發生異常，請重新錄音或改用文字傳訊。');
+      };
+
       recorder.onstop = () => {
         releaseMicrophoneTracks();
+        const savedChunks = chunksRef.current;
+        chunksRef.current = [];
+        mediaRecorderRef.current = null;
         if (!mountedRef.current) return;
 
-        const rawMime = recorder.mimeType || supportedType || 'audio/webm';
-        const cleanMime = stripAudioMimeCodecs(rawMime);
-        const blob = new Blob(chunksRef.current, { type: cleanMime });
+        try {
+          const rawMime = recorder.mimeType || supportedType || 'audio/webm';
+          const cleanMime = stripAudioMimeCodecs(rawMime);
+          const blob = new Blob(savedChunks, { type: cleanMime });
 
-        if (blob.size === 0 || blob.size < MIN_RECORDED_AUDIO_BYTES) {
-          setIsEncoding(false);
-          setVoiceNoteError(SHORT_AUDIO_ERROR_MESSAGE);
-          setLastAudio(null);
-          setCanRetryTranscribe(false);
-          return;
-        }
-
-        const reader = new FileReader();
-        reader.onerror = () => {
-          if (!mountedRef.current) return;
-          setIsEncoding(false);
-          setTranscribing(false);
-          setVoiceNoteError('音訊檔案讀取失敗，請重新錄音或改用文字輸入。');
-        };
-        reader.onloadend = () => {
-          if (!mountedRef.current) return;
-          setIsEncoding(false);
-          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-          const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
-
-          if (!base64) {
-            setVoiceNoteError('未能取得錄音內容，請再試一次或改用文字傳訊。');
+          if (blob.size === 0 || blob.size < MIN_RECORDED_AUDIO_BYTES) {
+            setIsEncoding(false);
+            setVoiceNoteError(SHORT_AUDIO_ERROR_MESSAGE);
+            setLastAudio(null);
+            setCanRetryTranscribe(false);
             return;
           }
 
-          if (isOffline) {
-            onQueueOffline({
-              type: 'OBSERVATION',
-              careeId: activeCaree.careeId,
-              label: `離線語音紀錄（${activeCaree.nickname}）`,
-              payload: {
-                recordedDate: effectiveToday,
-                recordedAt: new Date().toISOString(),
-                inputType: 'VOICE_STT',
-                authorUserId: currentUser.userId,
-                authorName: currentUser.displayName,
-                audioBase64: base64,
-                mimeType: cleanMime,
-              },
-            });
-            appendBubble({
-              sender: 'user',
-              text: '（已傳送一段語音訊息）',
-              badge: '離線語音',
-            });
-            appendBubble({
-              sender: 'helper',
-              text: '已將您的語音先暫存於本機，等恢復網路後將自動轉成繁體中文並歸檔至家人共同紀錄！',
-            });
-            return;
+          if (fileReaderRef.current) {
+            try {
+              fileReaderRef.current.abort();
+            } catch {
+              // Ignore
+            }
           }
-
-          const audioPayload: LastRecordedDailyAudio = {
-            audioBase64: base64,
-            mimeType: cleanMime,
+          const reader = new FileReader();
+          fileReaderRef.current = reader;
+          reader.onerror = () => {
+            if (fileReaderRef.current === reader) fileReaderRef.current = null;
+            if (!mountedRef.current) return;
+            setIsEncoding(false);
+            setTranscribing(false);
+            setVoiceNoteError('音訊檔案讀取失敗，請重新錄音或改用文字輸入。');
           };
-          setLastAudio(audioPayload);
-          void transcribeDailyAudio(audioPayload);
-        };
-        reader.readAsDataURL(blob);
+          reader.onloadend = () => {
+            if (fileReaderRef.current === reader) fileReaderRef.current = null;
+            if (!mountedRef.current) return;
+            setIsEncoding(false);
+            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+            const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+
+            if (!base64) {
+              setVoiceNoteError('未能取得錄音內容，請再試一次或改用文字傳訊。');
+              return;
+            }
+
+            if (isOffline) {
+              onQueueOffline({
+                type: 'OBSERVATION',
+                careeId: activeCaree.careeId,
+                label: `離線語音紀錄（${activeCaree.nickname}）`,
+                payload: {
+                  recordedDate: effectiveToday,
+                  recordedAt: new Date().toISOString(),
+                  inputType: 'VOICE_STT',
+                  authorUserId: currentUser.userId,
+                  authorName: currentUser.displayName,
+                  audioBase64: base64,
+                  mimeType: cleanMime,
+                },
+              });
+              appendBubble({
+                sender: 'user',
+                text: '（已傳送一段語音訊息）',
+                badge: '離線語音',
+              });
+              appendBubble({
+                sender: 'helper',
+                text: '已將您的語音先暫存於本機，等恢復網路後將自動轉成繁體中文並歸檔至家人共同紀錄！',
+              });
+              return;
+            }
+
+            const audioPayload: LastRecordedDailyAudio = {
+              audioBase64: base64,
+              mimeType: cleanMime,
+            };
+            setLastAudio(audioPayload);
+            void transcribeDailyAudio(audioPayload);
+          };
+          reader.readAsDataURL(blob);
+        } catch {
+          if (!mountedRef.current) return;
+          setIsEncoding(false);
+          setVoiceNoteError('處理錄音檔案失敗，請重新錄音或改用文字傳訊。');
+        }
       };
 
       mediaRecorderRef.current = recorder;
@@ -656,6 +719,8 @@ export default function DailyRecordHelperPanel({
           '無法開啟裝置麥克風（可能未授權或無麥克風），請確認瀏覽器麥克風權限，或直接於下方輸入框改傳文字訊息！'
         );
       }
+    } finally {
+      startingRef.current = false;
     }
   };
 
@@ -682,12 +747,22 @@ export default function DailyRecordHelperPanel({
   };
 
   const handleConfirmVoiceDraft = () => {
-    if (isBusy || !pendingVoiceDraft?.trim()) return;
-    const confirmed = pendingVoiceDraft.trim();
-    setPendingVoiceDraft(null);
-    setPendingCategoryTag(null);
-    setLastAudio(null);
-    commitObservation(confirmed, 'VOICE_STT', true);
+    if (isBusy || committingDraftRef.current) return;
+    const confirmed = (pendingVoiceDraft ?? '')
+      .replace(/[\u200B-\u200D\uFEFF\u2060]/g, '')
+      .trim();
+    if (!confirmed) return;
+    committingDraftRef.current = true;
+    try {
+      setPendingVoiceDraft(null);
+      setPendingCategoryTag(null);
+      setLastAudio(null);
+      commitObservation(confirmed, 'VOICE_STT', true);
+    } finally {
+      window.setTimeout(() => {
+        committingDraftRef.current = false;
+      }, 200);
+    }
   };
 
   const displayVoiceError = voiceNoteError || environmentWarning;
@@ -829,6 +904,7 @@ export default function DailyRecordHelperPanel({
             <textarea
               data-testid="voice-draft-textarea"
               rows={3}
+              maxLength={1000}
               disabled={isBusy}
               value={pendingVoiceDraft}
               onChange={(e) => setPendingVoiceDraft(e.target.value)}
@@ -1036,6 +1112,7 @@ export default function DailyRecordHelperPanel({
           <input
             ref={textInputRef}
             type="text"
+            maxLength={1000}
             data-testid="daily-text-input"
             value={inputText}
             disabled={isBusy}

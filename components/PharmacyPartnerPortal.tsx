@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BarChart3,
@@ -322,9 +322,13 @@ export default function PharmacyPartnerPortal({
     };
   }, [pharmacyId]);
 
+  const redeemingRef = useRef(false);
+  const uploadingKbRef = useRef(false);
+
   const executeRedeem = async (codeToRedeem: string) => {
     const cleanCode = codeToRedeem.trim().toUpperCase();
-    if (!cleanCode) return;
+    if (!cleanCode || redeemingRef.current) return;
+    redeemingRef.current = true;
     setRedeeming(true);
     setRedeemFeedback(null);
 
@@ -377,12 +381,15 @@ export default function PharmacyPartnerPortal({
           : '網路連線異常，核銷作業暫時無法完成，請稍後重試。',
       });
     } finally {
+      redeemingRef.current = false;
       setRedeeming(false);
     }
   };
 
   const handleUploadKnowledge = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadingKbRef.current) return;
+    uploadingKbRef.current = true;
     setKbFeedback(null);
     setUploadingKb(true);
 
@@ -439,6 +446,7 @@ export default function PharmacyPartnerPortal({
           : '網路連線異常，上架失敗，請稍後重試。',
       });
     } finally {
+      uploadingKbRef.current = false;
       setUploadingKb(false);
     }
   };

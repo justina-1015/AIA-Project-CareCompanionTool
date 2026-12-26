@@ -1,14 +1,13 @@
 import {
   MAX_AUDIO_BYTES,
+  MAX_AUDIO_JSON_BYTES,
   extractCleanBase64,
   requireFamilyAiSession,
 } from '@/lib/ai-route-guard';
-import { jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import { checkRateLimit, jsonNoStore, parseJsonObject } from '@/lib/api-utils';
 import {
-  formatGeminiError,
-  GeminiTimeoutError,
+  classifyGeminiErrorStatus,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
   normalizeAudioMimeType,
   STT_REQUEST_TIMEOUT_MS,
   transcribeAudioToTraditionalText,
@@ -26,7 +25,13 @@ export async function POST(request: Request) {
   const auth = await requireFamilyAiSession(request);
   if (!auth.ok) return auth.response;
 
-  const parsedBody = await parseJsonObject(request);
+  const rl = checkRateLimit(`ai:transcribe:${auth.session.userId}`, {
+    maxRequests: 20,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
+  const parsedBody = await parseJsonObject(request, MAX_AUDIO_JSON_BYTES);
   if (!parsedBody.ok) return parsedBody.response;
 
   try {
@@ -100,32 +105,25 @@ export async function POST(request: Request) {
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
-    if (err instanceof GeminiTimeoutError) {
-      return jsonNoStore(
-        {
-          timedOut: true,
-          error: formatGeminiError(
-            err,
-            '語音辨識逾時（超過 15 秒），請稍後再試或改以打字記錄。'
-          ),
-        },
-        { status: 504 }
-      );
-    }
-    if (isApiKeyError(err)) {
-      return jsonNoStore(
-        { apiKeyMissing: true, error: NO_API_KEY_MESSAGE },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      '語音轉文字服務暫時異常，請稍後再試或改以打字記錄。'
+    );
     return jsonNoStore(
       {
-        error: formatGeminiError(
-          err,
-          '語音轉文字服務暫時異常，請稍後再試或改以打字記錄。'
-        ),
+        ...(classified.isTimeout ? { timedOut: true } : {}),
+        ...(classified.isApiKeyMissing ? { apiKeyMissing: true } : {}),
+        ...(classified.retryAfterSeconds
+          ? { retryAfterSeconds: classified.retryAfterSeconds }
+          : {}),
+        error: classified.message,
       },
-      { status: 500 }
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Eye, EyeOff, Loader2, LogIn, Moon, ShieldCheck, Sun, UserPlus } from 'lucide-react';
 import { AccessibleAlert, AccessibleButton } from './ui/AccessiblePrimitives';
 import {
@@ -34,6 +34,7 @@ export default function CloudAuthGate({
   const [memberRole, setMemberRole] = useState<FamilyMemberRole>('CO_CAREGIVER');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   const resetMessages = () => {
     setError(null);
@@ -41,8 +42,9 @@ export default function CloudAuthGate({
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     resetMessages();
-    const cleanEmail = email.trim();
+    const cleanEmail = email.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '').trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setError('請輸入正確的 Email 帳號格式。');
       return;
@@ -51,6 +53,7 @@ export default function CloudAuthGate({
       setError('密碼長度需至少 8 個字元。');
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const res = await fetchWithTimeout(
@@ -90,18 +93,20 @@ export default function CloudAuthGate({
           : '連線異常，請稍後再試。'
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     resetMessages();
-    if (!displayName.trim()) {
+    if (!displayName.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '').trim()) {
       setError('請輸入顯示姓名。');
       return;
     }
-    const cleanEmail = email.trim();
+    const cleanEmail = email.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '').trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setError('請輸入正確的 Email 帳號格式。');
       return;
@@ -114,6 +119,7 @@ export default function CloudAuthGate({
       setError('請輸入帳號群組碼（FAM-...）。');
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const payload: Record<string, unknown> = {
@@ -165,6 +171,7 @@ export default function CloudAuthGate({
           : '連線異常，請稍後再試。'
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

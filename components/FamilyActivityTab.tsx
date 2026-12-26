@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bell,
   CalendarCheck2,
@@ -124,11 +124,19 @@ export default function FamilyActivityTab({
   onMarkAllRead,
   onNavigateRecord,
 }: FamilyActivityTabProps) {
-  const careeRecords = notifications
-    .filter((n) => n.careeId === activeCaree.careeId)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const [visibleCount, setVisibleCount] = useState(20);
+  const careeRecords = useMemo(
+    () =>
+      notifications
+        .filter((n) => n.careeId === activeCaree.careeId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [notifications, activeCaree.careeId]
+  );
 
-  const unreadCount = careeRecords.filter((n) => !n.read).length;
+  const unreadCount = useMemo(
+    () => careeRecords.filter((n) => !n.read).length,
+    [careeRecords]
+  );
 
   return (
     <div className="space-y-5">
@@ -182,7 +190,7 @@ export default function FamilyActivityTab({
           </div>
         ) : (
           <div className="divide-y divide-[#EFE6DD]">
-            {careeRecords.map((item) => {
+            {careeRecords.slice(0, visibleCount).map((item) => {
               const meta =
                 CATEGORY_META[item.category] ?? CATEGORY_META.SUMMARY_PUBLISHED;
               const Icon = meta.icon;
@@ -240,6 +248,17 @@ export default function FamilyActivityTab({
                 </button>
               );
             })}
+            {careeRecords.length > visibleCount && (
+              <div className="pt-3">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + 20)}
+                  className="w-full min-h-[44px] rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] hover:bg-[#F5EDE4] text-sm font-bold text-[#2B2D42] transition-colors"
+                >
+                  顯示更多動態（尚有 {careeRecords.length - visibleCount} 則）
+                </button>
+              </div>
+            )}
           </div>
         )}
       </AccessibleCard>

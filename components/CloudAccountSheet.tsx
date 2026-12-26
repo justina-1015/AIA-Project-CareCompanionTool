@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Cloud,
@@ -108,6 +108,14 @@ export default function CloudAccountSheet({
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'ok' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const resetMessages = () => {
     setError(null);
@@ -115,6 +123,8 @@ export default function CloudAccountSheet({
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     resetMessages();
     setSubmitting(true);
     try {
@@ -156,12 +166,15 @@ export default function CloudAccountSheet({
           : '連線異常，請稍後再試。'
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     resetMessages();
     setSubmitting(true);
     try {
@@ -218,6 +231,7 @@ export default function CloudAccountSheet({
           : '連線異常，請稍後再試。'
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -232,14 +246,22 @@ export default function CloudAccountSheet({
       try {
         await navigator.clipboard.writeText(session.family.inviteCode);
         setCopyState('ok');
-        window.setTimeout(() => setCopyState('idle'), 2000);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          copyTimerRef.current = null;
+          setCopyState('idle');
+        }, 2000);
         return;
       } catch {
         // Fallback below
       }
     }
     setCopyState('error');
-    window.setTimeout(() => setCopyState('idle'), 3000);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopyState('idle');
+    }, 3000);
   };
 
   const handleRefresh = async () => {

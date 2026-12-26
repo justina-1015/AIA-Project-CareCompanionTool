@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import {
   AccessibleBottomSheet,
@@ -84,8 +84,11 @@ export default function AddVisitScheduleModal({
   >([]);
   const [confirmOverrideWarning, setConfirmOverrideWarning] = useState(false);
 
+  const savingRef = useRef(false);
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     const warnings = detectScheduleWarnings(
       schedDate,
       schedSlot,
@@ -100,6 +103,11 @@ export default function AddVisitScheduleModal({
       setScheduleWarnings(warnings);
       return;
     }
+
+    savingRef.current = true;
+    window.setTimeout(() => {
+      savingRef.current = false;
+    }, 300);
 
     const companion = caregivers.find((c) => c.userId === schedCompanionId);
     const newVisit: VisitSchedule = {

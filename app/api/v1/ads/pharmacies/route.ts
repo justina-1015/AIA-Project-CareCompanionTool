@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { checkRateLimit, getClientIp } from '@/lib/api-utils';
 import { queryCompliantPharmacies } from '@/lib/pharmacy-commerce-db';
 import type { AgeGroup, Gender } from '@/lib/types';
 
@@ -12,6 +13,12 @@ export const dynamic = 'force-dynamic';
 const ALLOWED_PARAMS = new Set(['district', 'ageGroup', 'gender']);
 
 export async function GET(request: Request) {
+  const rl = checkRateLimit(`ads:pharmacies:${getClientIp(request)}`, {
+    maxRequests: 60,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
   const { searchParams } = new URL(request.url);
 
   for (const key of searchParams.keys()) {

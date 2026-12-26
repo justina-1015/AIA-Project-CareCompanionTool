@@ -1,4 +1,4 @@
-import { jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import { checkRateLimit, jsonNoStore, parseJsonObject } from '@/lib/api-utils';
 import {
   getAuthenticatedSession,
   isSameOriginRequest,
@@ -55,7 +55,13 @@ export async function POST(request: Request) {
   const auth = await requirePharmacistSession(request);
   if (!auth.ok) return auth.response;
 
-  const parsed = await parseJsonObject(request);
+  const rl = checkRateLimit(`ads:redeem:${auth.pharmacyId}`, {
+    maxRequests: 30,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
+  const parsed = await parseJsonObject(request, 16 * 1024);
   if (!parsed.ok) return parsed.response;
 
   const couponCode = parsed.data.couponCode;

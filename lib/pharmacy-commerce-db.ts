@@ -57,6 +57,13 @@ function getCommerceDb(): D1Database {
   return env.COMMERCE_DB;
 }
 
+const PHARMACY_CACHE_TTL_MS = 30_000;
+let cachedPharmacies: { data: PharmacyPartner[]; expiresAt: number } | null = null;
+
+function invalidatePharmacyCache(): void {
+  cachedPharmacies = null;
+}
+
 function parseJson<T>(raw: string, fallback: T): T {
   try {
     return JSON.parse(raw) as T;
@@ -275,6 +282,7 @@ export async function syncUploadedItemToPharmacyCard(params: {
       params.pharmacyId
     )
     .run();
+  invalidatePharmacyCache();
 }
 
 export async function queryCompliantPharmacies(params: {
@@ -282,16 +290,22 @@ export async function queryCompliantPharmacies(params: {
   ageGroup?: AgeGroup;
   gender?: Gender;
 }): Promise<PharmacyPartner[]> {
-  const db = getCommerceDb();
+  const now = Date.now();
+  let list: PharmacyPartner[];
+  if (cachedPharmacies && cachedPharmacies.expiresAt > now) {
+    list = cachedPharmacies.data;
+  } else {
+    const db = getCommerceDb();
+    const { results } = await db
+      .prepare(
+        'SELECT * FROM pharmacies WHERE compliance_approved = 1 ORDER BY pharmacy_id ASC'
+      )
+      .all<PharmacyRow>();
+    list = results.map(mapPharmacyRow);
+    cachedPharmacies = { data: list, expiresAt: now + PHARMACY_CACHE_TTL_MS };
+  }
+
   const normalizedDistrict = params.district?.trim();
-
-  const { results } = await db
-    .prepare(
-      'SELECT * FROM pharmacies WHERE compliance_approved = 1 ORDER BY pharmacy_id ASC'
-    )
-    .all<PharmacyRow>();
-
-  let list = results.map(mapPharmacyRow);
   if (normalizedDistrict && normalizedDistrict !== '全部行政區') {
     const exact = list.filter((p) => p.district === normalizedDistrict);
     if (exact.length > 0) {
@@ -307,19 +321,7 @@ export async function queryCompliantPharmacies(params: {
     });
   }
 
-  if (list.length > 0) {
-    const now = new Date().toISOString();
-    await db.batch(
-      list.map((p) =>
-        db
-          .prepare(
-            'UPDATE pharmacies SET impressions = impressions + 1, updated_at = ? WHERE pharmacy_id = ?'
-          )
-          .bind(now, p.pharmacyId)
-      )
-    );
-  }
-
+  // 移除原本未登入 GET 每次觸發 17 筆 D1 寫入之效能瓶頸，改為純讀取 + 30 秒快取
   return list;
 }
 
@@ -363,6 +365,22 @@ export async function createPharmacyAttribution(
     typeof ownerUserId === 'string' && ownerUserId.trim()
       ? ownerUserId.trim()
       : null;
+
+  // 若已有未過期之有效優惠券，直接回傳同一張（冪等防護，配合 uq_coupon_owner_pharmacy_active）
+  if (normalizedOwner) {
+    const existingActive = await db
+      .prepare(
+        `SELECT * FROM coupon_attributions
+         WHERE owner_user_id = ? AND pharmacy_id = ? AND status = 'ACTIVE'
+           AND unixepoch(expires_at) >= unixepoch('now')
+         LIMIT 1`
+      )
+      .bind(normalizedOwner, partnerRow.pharmacy_id)
+      .first<AttributionRow>();
+    if (existingActive) {
+      return mapAttributionRow(existingActive);
+    }
+  }
 
   for (let attempt = 0; attempt < 20; attempt++) {
     const suffix = generateCouponSuffix(6);
@@ -409,6 +427,21 @@ export async function createPharmacyAttribution(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (
+        normalizedOwner &&
+        msg.includes('owner_user_id') &&
+        msg.includes('pharmacy_id')
+      ) {
+        const existingActive = await db
+          .prepare(
+            `SELECT * FROM coupon_attributions
+             WHERE owner_user_id = ? AND pharmacy_id = ? AND status = 'ACTIVE'
+             LIMIT 1`
+          )
+          .bind(normalizedOwner, partnerRow.pharmacy_id)
+          .first<AttributionRow>();
+        if (existingActive) return mapAttributionRow(existingActive);
+      }
       if (msg.includes('UNIQUE') || msg.includes('PRIMARY KEY')) {
         continue;
       }
@@ -417,6 +450,26 @@ export async function createPharmacyAttribution(
   }
 
   throw new Error('優惠碼產生衝突次數過多，請稍後再試。');
+}
+
+export async function createPharmacyAttributionsBatch(
+  pharmacyIds: string[],
+  ownerUserId: string
+): Promise<ClaimedAttribution[]> {
+  const uniqueIds = [...new Set(pharmacyIds.map((id) => id.trim()).filter(Boolean))].slice(
+    0,
+    25
+  );
+  const results: ClaimedAttribution[] = [];
+  for (const id of uniqueIds) {
+    try {
+      results.push(await createPharmacyAttribution(id, ownerUserId));
+    } catch (err) {
+      if (err instanceof PharmacyNotFoundError) continue;
+      throw err;
+    }
+  }
+  return results;
 }
 
 export async function redeemPharmacyCoupon(
@@ -442,28 +495,36 @@ export async function redeemPharmacyCoupon(
       : null;
   const nowIso = new Date().toISOString();
 
-  // 原子條件更新：避免併發重複核銷或跨店核銷
-  const redeemedRow = await db
-    .prepare(
-      `UPDATE coupon_attributions
-       SET status = 'REDEEMED', redeemed_at = ?
-       WHERE coupon_code = ?
-         AND status = 'ACTIVE'
-         AND (? IS NULL OR pharmacy_id = ?)
-         AND expires_at >= ?
-       RETURNING *`
-    )
-    .bind(nowIso, normalized, scopedPharmacyId, scopedPharmacyId, nowIso)
-    .first<AttributionRow>();
-
-  if (redeemedRow) {
-    await db
+  // 原子批次交易：以 unixepoch() 精確比對到期時間，並在同一 D1 batch 內同步核銷狀態與真實 COUNT(*) 核銷數
+  const [redeemResult] = await db.batch<AttributionRow>([
+    db
       .prepare(
-        'UPDATE pharmacies SET redemptions = redemptions + 1, updated_at = ? WHERE pharmacy_id = ?'
+        `UPDATE coupon_attributions
+         SET status = 'REDEEMED', redeemed_at = ?
+         WHERE coupon_code = ?
+           AND status = 'ACTIVE'
+           AND (? IS NULL OR pharmacy_id = ?)
+           AND unixepoch(expires_at) >= unixepoch('now')
+         RETURNING *`
       )
-      .bind(nowIso, redeemedRow.pharmacy_id)
-      .run();
+      .bind(nowIso, normalized, scopedPharmacyId, scopedPharmacyId),
+    db
+      .prepare(
+        `UPDATE pharmacies
+         SET redemptions = (
+           SELECT COUNT(*) FROM coupon_attributions
+           WHERE pharmacy_id = pharmacies.pharmacy_id AND status = 'REDEEMED'
+         ),
+         updated_at = ?
+         WHERE pharmacy_id = (
+           SELECT pharmacy_id FROM coupon_attributions WHERE coupon_code = ? LIMIT 1
+         )`
+      )
+      .bind(nowIso, normalized),
+  ]);
 
+  const redeemedRow = redeemResult?.results?.[0];
+  if (redeemedRow) {
     return { ok: true, attribution: mapAttributionRow(redeemedRow) };
   }
 

@@ -1,12 +1,16 @@
 import { Type } from '@google/genai';
-import { requireFamilyAiSession } from '@/lib/ai-route-guard';
-import { isPlainObject, jsonNoStore, parseJsonObject } from '@/lib/api-utils';
+import { MAX_TEXT_AI_JSON_BYTES, requireFamilyAiSession } from '@/lib/ai-route-guard';
 import {
-  formatGeminiError,
-  GeminiTimeoutError,
+  checkRateLimit,
+  isPlainObject,
+  jsonNoStore,
+  parseJsonObject,
+  sanitizeTrimmedText,
+} from '@/lib/api-utils';
+import {
+  classifyGeminiErrorStatus,
   generateContentWithRetry,
   hasConfiguredGeminiApiKey,
-  isApiKeyError,
 } from '@/lib/gemini';
 import { toTraditionalChinese } from '@/lib/zh-tw';
 import { AI_DISCLAIMER, NO_API_KEY_MESSAGE } from '@/lib/types';
@@ -17,13 +21,16 @@ export async function POST(request: Request) {
   const auth = await requireFamilyAiSession(request);
   if (!auth.ok) return auth.response;
 
-  const parsedBody = await parseJsonObject(request);
+  const rl = checkRateLimit(`ai:qref:${auth.session.userId}`, {
+    maxRequests: 25,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
+  const parsedBody = await parseJsonObject(request, MAX_TEXT_AI_JSON_BYTES);
   if (!parsedBody.ok) return parsedBody.response;
 
-  const instruction =
-    typeof parsedBody.data.instruction === 'string'
-      ? parsedBody.data.instruction.trim().slice(0, 1000)
-      : '';
+  const instruction = sanitizeTrimmedText(parsedBody.data.instruction).slice(0, 1000);
   if (!instruction) {
     return jsonNoStore(
       { error: '請輸入您希望調整提問清單的指示。' },
@@ -136,33 +143,27 @@ ${
       aiDisclaimer: AI_DISCLAIMER,
     });
   } catch (err) {
-    if (err instanceof GeminiTimeoutError) {
-      return jsonNoStore(
-        {
-          aiConnected: false,
-          apiKeyMissing: false,
-          error: '提問清單微調逾時，請稍後再試一次。',
-        },
-        { status: 504 }
-      );
-    }
-    if (isApiKeyError(err)) {
-      return jsonNoStore(
-        {
-          aiConnected: false,
-          apiKeyMissing: true,
-          message: NO_API_KEY_MESSAGE,
-        },
-        { status: 503 }
-      );
-    }
+    const classified = classifyGeminiErrorStatus(
+      err,
+      '提問清單微調暫時無法回應，請稍後再試一次。'
+    );
     return jsonNoStore(
       {
         aiConnected: false,
-        apiKeyMissing: false,
-        error: formatGeminiError(err, '提問清單微調暫時無法回應，請稍後再試一次。'),
+        apiKeyMissing: Boolean(classified.isApiKeyMissing),
+        ...(classified.isTimeout ? { timedOut: true } : {}),
+        ...(classified.retryAfterSeconds
+          ? { retryAfterSeconds: classified.retryAfterSeconds }
+          : {}),
+        error: classified.message,
+        ...(classified.isApiKeyMissing ? { message: classified.message } : {}),
       },
-      { status: 502 }
+      {
+        status: classified.status,
+        ...(classified.retryAfterSeconds
+          ? { headers: { 'Retry-After': String(classified.retryAfterSeconds) } }
+          : {}),
+      }
     );
   }
 }

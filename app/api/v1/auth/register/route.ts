@@ -1,8 +1,4 @@
-import {
-  asOptionalTrimmedString,
-  jsonNoStore,
-  parseJsonObject,
-} from '@/lib/api-utils';
+import { checkRateLimit, getClientIp, jsonNoStore, parseJsonObject } from '@/lib/api-utils';
 import {
   buildSessionSetCookie,
   isSameOriginRequest,
@@ -24,7 +20,13 @@ export async function POST(request: Request) {
     return jsonNoStore({ error: '不合法的跨來源請求。' }, { status: 403 });
   }
 
-  const parsed = await parseJsonObject(request);
+  const rl = checkRateLimit(`auth:register:${getClientIp(request)}`, {
+    maxRequests: 10,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) return rl.response;
+
+  const parsed = await parseJsonObject(request, 1_200_000);
   if (!parsed.ok) return parsed.response;
 
   try {
@@ -41,8 +43,14 @@ export async function POST(request: Request) {
         typeof parsed.data.displayName === 'string'
           ? parsed.data.displayName
           : '',
-      familyName: asOptionalTrimmedString(parsed.data.familyName),
-      inviteCode: asOptionalTrimmedString(parsed.data.inviteCode),
+      familyName:
+        typeof parsed.data.familyName === 'string'
+          ? parsed.data.familyName
+          : undefined,
+      inviteCode:
+        typeof parsed.data.inviteCode === 'string'
+          ? parsed.data.inviteCode
+          : undefined,
       role,
       initialState: parsed.data.initialState,
     });

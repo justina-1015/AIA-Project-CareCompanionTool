@@ -92,42 +92,45 @@ function mapDocRow(row: KnowledgeDocRow): PharmacyKnowledgeDoc {
   };
 }
 
+const KB_CACHE_TTL_MS = 30_000;
+let allKbDocsCache: { data: PharmacyKnowledgeDoc[]; expiresAt: number } | null = null;
+
+function invalidateKbCache(): void {
+  allKbDocsCache = null;
+}
+
 export async function listKnowledgeDocs(filters?: {
   pharmacyId?: string;
   category?: PharmacyKnowledgeCategory;
   includePlatformGuide?: boolean;
 }): Promise<PharmacyKnowledgeDoc[]> {
-  const db = getCommerceDb();
+  const now = Date.now();
+  let allDocs: PharmacyKnowledgeDoc[];
+  if (allKbDocsCache && allKbDocsCache.expiresAt > now) {
+    allDocs = allKbDocsCache.data;
+  } else {
+    const db = getCommerceDb();
+    const { results } = await db
+      .prepare(
+        `SELECT * FROM pharmacy_knowledge_docs
+         WHERE compliance_approved = 1
+         ORDER BY is_newly_uploaded DESC, updated_at DESC`
+      )
+      .all<KnowledgeDocRow>();
+    allDocs = results.map(mapDocRow);
+    allKbDocsCache = { data: allDocs, expiresAt: now + KB_CACHE_TTL_MS };
+  }
+
   const includeGuide = filters?.includePlatformGuide ?? true;
-  const conditions: string[] = ['compliance_approved = 1'];
-  const bindings: unknown[] = [];
-
-  if (filters?.pharmacyId && filters.pharmacyId !== 'ALL') {
-    if (includeGuide) {
-      conditions.push("(pharmacy_id = ? OR pharmacy_id = 'platform-guide')");
-    } else {
-      conditions.push('pharmacy_id = ?');
+  return allDocs.filter((doc) => {
+    if (filters?.pharmacyId && filters.pharmacyId !== 'ALL') {
+      const matchPharmacy = doc.pharmacyId === filters.pharmacyId;
+      const matchGuide = includeGuide && doc.pharmacyId === 'platform-guide';
+      if (!matchPharmacy && !matchGuide) return false;
     }
-    bindings.push(filters.pharmacyId);
-  }
-  if (filters?.category) {
-    conditions.push('category = ?');
-    bindings.push(filters.category);
-  }
-
-  const whereSql =
-    conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const stmt = db.prepare(
-    `SELECT * FROM pharmacy_knowledge_docs
-     ${whereSql}
-     ORDER BY is_newly_uploaded DESC, updated_at DESC`
-  );
-  const { results } = await (bindings.length > 0
-    ? stmt.bind(...bindings)
-    : stmt
-  ).all<KnowledgeDocRow>();
-
-  return results.map(mapDocRow);
+    if (filters?.category && doc.category !== filters.category) return false;
+    return true;
+  });
 }
 
 export async function addKnowledgeDoc(input: {
@@ -229,6 +232,8 @@ export async function addKnowledgeDoc(input: {
     )
     .run();
 
+  invalidateKbCache();
+
   const doc: PharmacyKnowledgeDoc = {
     docId,
     pharmacyId: input.pharmacyId,
@@ -286,7 +291,11 @@ export async function deleteKnowledgeDoc(
     .bind(docId, scopedPharmacyId)
     .run();
 
-  return (result.meta.changes ?? 0) > 0;
+  if ((result.meta.changes ?? 0) > 0) {
+    invalidateKbCache();
+    return true;
+  }
+  return false;
 }
 
 /**

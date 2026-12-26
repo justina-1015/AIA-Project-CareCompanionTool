@@ -17,10 +17,10 @@ import {
   createEntityId,
   getTodayDateStr,
 } from '@/lib/nhi-calculator';
+import { compressImageForUpload } from '@/lib/image-compress';
 import {
   MAX_PRESCRIPTION_OCR_IMAGES,
   mergeSelectedPhotos,
-  normalizeImageMimeType,
 } from '@/lib/prescription-ocr';
 import type {
   Caree,
@@ -50,87 +50,7 @@ interface SelectedPhotoItem {
 const TOUCH_SAFE =
   'touch-manipulation select-none [-webkit-tap-highlight-color:transparent]';
 
-const MAX_IMAGE_DIMENSION = 1400;
-const JPEG_QUALITY = 0.82;
-const MAX_FALLBACK_RAW_BYTES = 8 * 1024 * 1024;
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('無法讀取照片檔案'));
-      }
-    };
-    reader.onerror = () => reject(new Error('讀取照片檔案失敗'));
-    reader.readAsDataURL(file);
-  });
-}
-
-/**
- * 前端輕量壓縮圖片（限制最長邊 1400px，避免 Android 高畫素多圖超過請求大小上限）
- */
-async function compressImageForOcr(
-  file: File
-): Promise<{ imageBase64: string; mimeType: string; previewUrl: string }> {
-  const previewUrl = URL.createObjectURL(file);
-
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('圖片解碼失敗'));
-      el.src = previewUrl;
-    });
-
-    const { naturalWidth: w, naturalHeight: h } = img;
-    if (!w || !h) {
-      throw new Error('無效圖片尺寸');
-    }
-
-    const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(w, h));
-    const targetW = Math.max(1, Math.round(w * scale));
-    const targetH = Math.max(1, Math.round(h * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('瀏覽器不支援畫布壓縮');
-    }
-
-    ctx.drawImage(img, 0, 0, targetW, targetH);
-    const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-    const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-    if (!base64) {
-      throw new Error('壓縮結果為空');
-    }
-
-    return {
-      imageBase64: base64,
-      mimeType: 'image/jpeg',
-      previewUrl,
-    };
-  } catch {
-    // 若特定格式無法於 Canvas 解碼（例如部分 HEIC），降級直接讀取原檔前先攔截過大檔案
-    if (file.size > MAX_FALLBACK_RAW_BYTES) {
-      URL.revokeObjectURL(previewUrl);
-      throw new Error('此照片格式無法壓縮且檔案超過 8 MB，請改拍 JPG 或 PNG 照片後再試。');
-    }
-    const fallbackUrl = await readFileAsDataUrl(file);
-    const base64 = fallbackUrl.includes(',')
-      ? fallbackUrl.split(',')[1]
-      : fallbackUrl;
-    return {
-      imageBase64: base64,
-      mimeType: normalizeImageMimeType(file.type || 'image/jpeg'),
-      previewUrl,
-    };
-  }
-}
+const VALID_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function AddPrescriptionModal({
   open,
@@ -170,15 +90,23 @@ export default function AddPrescriptionModal({
 
   const photosRef = useRef<SelectedPhotoItem[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const preparingRef = useRef(false);
+  const ocrRunningRef = useRef(false);
+  const submittingRef = useRef(false);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     photosRef.current = selectedPhotos;
   }, [selectedPhotos]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       for (const item of photosRef.current) {
-        URL.revokeObjectURL(item.previewUrl);
+        if (item.previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(item.previewUrl);
+        }
       }
     };
   }, []);
@@ -191,10 +119,11 @@ export default function AddPrescriptionModal({
     nextTotal: 1 | 2 | 3,
     nextFirstCollected: boolean
   ) => {
+    if (!VALID_DATE_RE.test(nextIssue)) return;
     setCustomPeriods(
       calculateNhiRefillPeriods(
         nextIssue,
-        nextDays,
+        Math.max(1, Math.min(180, nextDays || 28)),
         nextTotal,
         nextFirstCollected,
         `${currentUser.displayName}（開立當日領取）`,
@@ -205,7 +134,9 @@ export default function AddPrescriptionModal({
 
   const clearAllPhotos = () => {
     for (const item of photosRef.current) {
-      URL.revokeObjectURL(item.previewUrl);
+      if (item.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
     }
     setSelectedPhotos([]);
   };
@@ -213,7 +144,7 @@ export default function AddPrescriptionModal({
   const handleSelectPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (fileList.length === 0 || isPhotoBusy) return;
+    if (fileList.length === 0 || isPhotoBusy || preparingRef.current) return;
 
     setOcrError(null);
     setOcrNotice(null);
@@ -235,28 +166,33 @@ export default function AddPrescriptionModal({
     const filesToProcess = imageFiles.slice(0, remainingSlots);
     const truncatedByLimit = imageFiles.length - filesToProcess.length;
 
+    preparingRef.current = true;
     setPreparingPhotos(true);
     const processed: SelectedPhotoItem[] = [];
-    let committed = false;
     try {
       for (const file of filesToProcess) {
-        const compressed = await compressImageForOcr(file);
+        if (!mountedRef.current) break;
+        const compressed = await compressImageForUpload(file, {
+          maxDimension: 1400,
+          quality: 0.82,
+          isCancelled: () => !mountedRef.current,
+        });
         processed.push({
           id: createEntityId('rximg'),
           name: file.name || '單據照片',
-          previewUrl: compressed.previewUrl,
-          imageBase64: compressed.imageBase64,
+          previewUrl: compressed.previewDataUrl,
+          imageBase64: compressed.base64,
           mimeType: compressed.mimeType,
         });
       }
 
+      if (!mountedRef.current) return;
       const merged = mergeSelectedPhotos(
         selectedPhotos,
         processed,
         MAX_PRESCRIPTION_OCR_IMAGES
       );
       setSelectedPhotos(merged.next);
-      committed = true;
 
       if (truncatedByLimit > 0 || merged.truncatedCount > 0) {
         setOcrNotice({
@@ -264,16 +200,16 @@ export default function AddPrescriptionModal({
         });
       }
     } catch (err) {
-      setOcrError(
-        err instanceof Error ? err.message : '照片處理失敗，請重新選擇。'
-      );
-    } finally {
-      if (!committed) {
-        for (const item of processed) {
-          URL.revokeObjectURL(item.previewUrl);
-        }
+      if (mountedRef.current) {
+        setOcrError(
+          err instanceof Error ? err.message : '照片處理失敗，請重新選擇。'
+        );
       }
-      setPreparingPhotos(false);
+    } finally {
+      preparingRef.current = false;
+      if (mountedRef.current) {
+        setPreparingPhotos(false);
+      }
     }
   };
 
@@ -281,7 +217,7 @@ export default function AddPrescriptionModal({
     if (isPhotoBusy) return;
     setSelectedPhotos((prev) => {
       const target = prev.find((p) => p.id === photoId);
-      if (target) {
+      if (target && target.previewUrl.startsWith('blob:')) {
         URL.revokeObjectURL(target.previewUrl);
       }
       return prev.filter((p) => p.id !== photoId);
@@ -289,8 +225,9 @@ export default function AddPrescriptionModal({
   };
 
   const handleRunOcr = async () => {
-    if (selectedPhotos.length === 0 || isPhotoBusy) return;
+    if (selectedPhotos.length === 0 || isPhotoBusy || ocrRunningRef.current) return;
 
+    ocrRunningRef.current = true;
     setOcrError(null);
     setOcrNotice(null);
     setOcrLoading(true);
@@ -355,32 +292,44 @@ export default function AddPrescriptionModal({
             : '單據辨識失敗，請改以手動填寫。'
       );
     } finally {
-      setOcrLoading(false);
+      ocrRunningRef.current = false;
+      if (mountedRef.current) {
+        setOcrLoading(false);
+      }
     }
   };
 
   const handleCreateRx = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isPhotoBusy) return;
-    const newRx: Prescription = {
-      prescriptionId: createEntityId('rx'),
-      careeId: activeCaree.careeId,
-      title: title.trim() || '慢性病連續處方箋領藥排程',
-      hospitalOrClinic: hospital.trim() || '原開立醫療院所',
-      issueDate,
-      daysSupplyPerRefill: daysSupply,
-      totalRefills,
-      isChronicContinuous: totalRefills > 1,
-      refills: customPeriods,
-      selectedPharmacyId: null,
-    };
-    onAddPrescription(newRx);
-    setTitle('');
-    setHospital('');
-    setOcrNotice(null);
-    setOcrError(null);
-    clearAllPhotos();
-    onClose();
+    if (isPhotoBusy || submittingRef.current) return;
+    const safeIssueDate = VALID_DATE_RE.test(issueDate) ? issueDate : effectiveToday;
+    const safeDays = Math.max(1, Math.min(180, daysSupply || 28));
+    submittingRef.current = true;
+    try {
+      const newRx: Prescription = {
+        prescriptionId: createEntityId('rx'),
+        careeId: activeCaree.careeId,
+        title: title.trim() || '慢性病連續處方箋領藥排程',
+        hospitalOrClinic: hospital.trim() || '原開立醫療院所',
+        issueDate: safeIssueDate,
+        daysSupplyPerRefill: safeDays,
+        totalRefills,
+        isChronicContinuous: totalRefills > 1,
+        refills: customPeriods,
+        selectedPharmacyId: null,
+      };
+      onAddPrescription(newRx);
+      setTitle('');
+      setHospital('');
+      setOcrNotice(null);
+      setOcrError(null);
+      clearAllPhotos();
+      onClose();
+    } finally {
+      window.setTimeout(() => {
+        submittingRef.current = false;
+      }, 250);
+    }
   };
 
   return (

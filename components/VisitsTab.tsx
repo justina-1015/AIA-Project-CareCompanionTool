@@ -45,6 +45,8 @@ import {
 } from '@/lib/calendar-utils';
 import { buildAllergyInlineSummary } from '@/lib/home-utils';
 import { DEFAULT_GUIDED_PROMPTS } from '@/lib/seed-data';
+import { compressImageForUpload } from '@/lib/image-compress';
+import { fetchWithTimeout, isAbortOrTimeoutError } from '@/lib/fetch-utils';
 import {
   AI_DISCLAIMER,
   NO_API_KEY_MESSAGE,
@@ -199,7 +201,36 @@ export default function VisitsTab({
   >(null);
   const [postVisitNotice, setPostVisitNotice] = useState<string | null>(null);
   const summaryDraftRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
+  const convertAbortRef = useRef<AbortController | null>(null);
+  const qGenAbortRef = useRef<AbortController | null>(null);
+  const qRefAbortRef = useRef<AbortController | null>(null);
+  const convertingRef = useRef(false);
+  const publishingRef = useRef(false);
+  const confirmingNextRef = useRef(false);
+  const generatingRef = useRef(false);
+  const refiningRef = useRef(false);
   const voicePipelineBusy = isVoiceTranscribing || convertingSummary;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      convertAbortRef.current?.abort();
+      qGenAbortRef.current?.abort();
+      qRefAbortRef.current?.abort();
+    };
+  }, []);
+
+  // 切換看診對象或行程時中止尚未完成之 AI 請求，避免舊回覆污染新對象
+  useEffect(() => {
+    convertAbortRef.current?.abort();
+    qGenAbortRef.current?.abort();
+    qRefAbortRef.current?.abort();
+    convertingRef.current = false;
+    generatingRef.current = false;
+    refiningRef.current = false;
+  }, [activeCaree.careeId, activeVisit?.visitId]);
 
   // Inline collaborative editing state for summary
   const [isEditingSummary, setIsEditingSummary] = useState(false);
@@ -238,7 +269,7 @@ export default function VisitsTab({
     const parseLines = (raw: string) =>
       raw
         .split('\n')
-        .map((line) => line.replace(/^[•\-*\d.、\s]+/, '').trim())
+        .map((line) => line.replace(/^(?:[•\-*]\s*|\d+[.、)]\s*)/, '').trim())
         .filter(Boolean);
 
     const highlights = parseLines(editHighlightsText);
@@ -281,7 +312,7 @@ export default function VisitsTab({
     }
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -289,24 +320,32 @@ export default function VisitsTab({
       setPostVisitError('請選擇有效的圖片檔案（JPG / PNG / WebP）。');
       return;
     }
-    if (file.size > 6 * 1024 * 1024) {
-      setPostVisitError('單據照片超過上限（6 MB），請縮小或改拍較輕量的照片後再試。');
-      return;
+    setPostVisitError(null);
+    try {
+      const compressed = await compressImageForUpload(file, {
+        maxDimension: 1400,
+        quality: 0.82,
+        isCancelled: () => !mountedRef.current,
+      });
+      if (!mountedRef.current) return;
+      setPhotoBase64(compressed.base64);
+      setPhotoMimeType(compressed.mimeType);
+      setPhotoFileName(file.name || '單據照片');
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (err instanceof Error && err.message === 'UPLOAD_CANCELLED') return;
+      setPostVisitError(
+        err instanceof Error
+          ? err.message
+          : '讀取照片失敗，請重新選擇或改以文字紀錄。'
+      );
     }
-    const reader = new FileReader();
-    reader.onerror = () => {
-      setPostVisitError('讀取照片失敗，請重新選擇或改以文字紀錄。');
-    };
-    reader.onloadend = () => {
-      if (reader.error) return;
-      const res = typeof reader.result === 'string' ? reader.result : '';
-      if (!res) return;
-      const base64 = res.includes(',') ? res.split(',')[1] : res;
-      setPhotoBase64(base64);
-      setPhotoMimeType(file.type || 'image/jpeg');
-      setPhotoFileName(file.name);
-    };
-    reader.readAsDataURL(file);
+  };
+
+  const handleRemovePhoto = () => {
+    setPhotoBase64(null);
+    setPhotoMimeType(null);
+    setPhotoFileName(null);
   };
 
   const handleConvertSummary = async (
@@ -314,7 +353,7 @@ export default function VisitsTab({
     overrideAudio?: RecordedAudioPayload | null,
     options?: { skipAudioStt?: boolean; scrollToDraft?: boolean }
   ) => {
-    if (!activeVisit || convertingSummary) return;
+    if (!activeVisit || convertingSummary || convertingRef.current) return;
     const effectiveTranscript = (
       overrideTranscript !== undefined ? overrideTranscript : manualTranscript
     ).trim();
@@ -352,23 +391,33 @@ export default function VisitsTab({
       return;
     }
 
+    convertAbortRef.current?.abort();
+    const controller = new AbortController();
+    convertAbortRef.current = controller;
+    convertingRef.current = true;
     setConvertingSummary(true);
     try {
-      const res = await fetch('/api/v1/visits/summary/convert', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          audioBase64: shouldSendAudio ? effectiveAudio?.audioBase64 : undefined,
-          audioMimeType: shouldSendAudio ? effectiveAudio?.mimeType : undefined,
-          transcriptText: effectiveTranscript || undefined,
-          photoBase64: photoBase64 ?? undefined,
-          photoMimeType: photoMimeType ?? undefined,
-          visitDate: activeVisit.scheduledDate,
-          careeName: activeCaree.nickname,
-          hospitalName: activeVisit.hospitalName,
-          department: activeVisit.department,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        '/api/v1/visits/summary/convert',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            audioBase64: shouldSendAudio ? effectiveAudio?.audioBase64 : undefined,
+            audioMimeType: shouldSendAudio ? effectiveAudio?.mimeType : undefined,
+            transcriptText: effectiveTranscript || undefined,
+            photoBase64: photoBase64 ?? undefined,
+            photoMimeType: photoMimeType ?? undefined,
+            visitDate: activeVisit.scheduledDate,
+            careeName: activeCaree.nickname,
+            hospitalName: activeVisit.hospitalName,
+            department: activeVisit.department,
+          }),
+        },
+        28_000
+      );
+      if (!mountedRef.current || convertAbortRef.current !== controller) return;
       const data = (await res.json().catch(() => ({}))) as {
         apiKeyMissing?: boolean;
         message?: string;
@@ -381,6 +430,7 @@ export default function VisitsTab({
         };
         nextVisitDetection?: PostVisitSummary['nextVisitDetection'];
       };
+      if (!mountedRef.current || convertAbortRef.current !== controller) return;
       if (data.apiKeyMissing) {
         setPostVisitNoApiNotice(data.message || NO_API_KEY_MESSAGE);
         return;
@@ -472,57 +522,70 @@ export default function VisitsTab({
     dateStr: string,
     slot: 'MORNING' | 'AFTERNOON' | 'EVENING'
   ) => {
-    if (!targetVisit.postVisitSummary) return;
+    if (
+      !targetVisit.postVisitSummary ||
+      confirmingNextRef.current ||
+      targetVisit.postVisitSummary.nextVisitDetection.resolvedStatus === 'SCHEDULED'
+    ) {
+      return;
+    }
     if (!dateStr.trim()) {
       setPostVisitError('請先選擇下次回診日期後再點擊確認。');
       return;
     }
 
-    const newVisit: VisitSchedule = {
-      visitId: createEntityId('visit-next'),
-      careeId: activeCaree.careeId,
-      scheduledDate: dateStr,
-      timeSlot: slot,
-      hospitalName: targetVisit.hospitalName,
-      department: targetVisit.department,
-      assignedCompanionUserId: targetVisit.assignedCompanionUserId,
-      assignedCompanionName: targetVisit.assignedCompanionName,
-      reminder24hScheduled: true,
-      status: 'SCHEDULED',
-      guidedPrompts: DEFAULT_GUIDED_PROMPTS.map((p) => ({ ...p })),
-      preVisitChecklist: {
-        patientConditionSuitableToGo: false,
-        healthCardAndDocumentsReady: false,
-        medicationListAndReportsReady: false,
-      },
-      doctorQuestions: [],
-      refinementHistory: [],
-      preVisitConfirmedAt: null,
-      postVisitSummary: null,
-    };
-
-    onCreateVisit(newVisit);
-    onUpdateVisit(targetVisit.visitId, (v) => {
-      if (!v.postVisitSummary) return v;
-      return {
-        ...v,
-        postVisitSummary: {
-          ...v.postVisitSummary,
-          nextVisitDetection: {
-            ...v.postVisitSummary.nextVisitDetection,
-            candidateDate: dateStr,
-            candidateTimeSlot: slot,
-            resolvedStatus: 'SCHEDULED',
-            linkedNextVisitId: newVisit.visitId,
-          },
+    confirmingNextRef.current = true;
+    try {
+      const newVisit: VisitSchedule = {
+        visitId: createEntityId('visit-next'),
+        careeId: activeCaree.careeId,
+        scheduledDate: dateStr,
+        timeSlot: slot,
+        hospitalName: targetVisit.hospitalName,
+        department: targetVisit.department,
+        assignedCompanionUserId: targetVisit.assignedCompanionUserId,
+        assignedCompanionName: targetVisit.assignedCompanionName,
+        reminder24hScheduled: true,
+        status: 'SCHEDULED',
+        guidedPrompts: DEFAULT_GUIDED_PROMPTS.map((p) => ({ ...p })),
+        preVisitChecklist: {
+          patientConditionSuitableToGo: false,
+          healthCardAndDocumentsReady: false,
+          medicationListAndReportsReady: false,
         },
+        doctorQuestions: [],
+        refinementHistory: [],
+        preVisitConfirmedAt: null,
+        postVisitSummary: null,
       };
-    });
-    setPostVisitNotice(
-      `已自動建立下次回診行程：${dateStr.replaceAll('-', '/')} ${formatTimeSlotLabel(
-        slot
-      )}（${targetVisit.hospitalName} ${targetVisit.department}）！`
-    );
+
+      onCreateVisit(newVisit);
+      onUpdateVisit(targetVisit.visitId, (v) => {
+        if (!v.postVisitSummary) return v;
+        return {
+          ...v,
+          postVisitSummary: {
+            ...v.postVisitSummary,
+            nextVisitDetection: {
+              ...v.postVisitSummary.nextVisitDetection,
+              candidateDate: dateStr,
+              candidateTimeSlot: slot,
+              resolvedStatus: 'SCHEDULED',
+              linkedNextVisitId: newVisit.visitId,
+            },
+          },
+        };
+      });
+      setPostVisitNotice(
+        `已自動建立下次回診行程：${dateStr.replaceAll('-', '/')} ${formatTimeSlotLabel(
+          slot
+        )}（${targetVisit.hospitalName} ${targetVisit.department}）！`
+      );
+    } finally {
+      window.setTimeout(() => {
+        confirmingNextRef.current = false;
+      }, 300);
+    }
   };
 
   const handleMarkNextVisitStatusFor = (
@@ -545,81 +608,98 @@ export default function VisitsTab({
   };
 
   const handlePublishNow = () => {
-    if (!activeVisit) return;
-    let summaryOverride: PostVisitSummary | undefined;
-    if (!activeVisit.postVisitSummary) {
-      if (manualTranscript.trim()) {
-        // Build summary and pass atomically into onPublishSummary to avoid stale closure drop
-        const nowIso = new Date().toISOString();
-        const lines = manualTranscript
-          .split(/[。\n]+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        summaryOverride = {
-          summaryId: createEntityId('sum-direct'),
-          createdAt: nowIso,
-          publishStatus: 'DRAFT_PENDING_REVIEW',
-          publishedAt: null,
-          publishedByName: null,
-          lastEditedByName: currentUser.displayName,
-          lastEditedAt: nowIso,
-          transcript: manualTranscript.trim(),
-          audioDurationSeconds: recordedAudio?.durationSeconds ?? 0,
-          attachedPhotoName: photoFileName,
-          visitHighlights: lines.slice(0, 3),
-          doctorInstructions: lines.slice(0, 2),
-          medicationAndFollowUpNotes: ['請依醫囑按時用藥並追蹤回診。'],
-          nextVisitDetection: {
-            detected: false,
-            dateExpressionType: null,
-            rawSpeechExcerpt: null,
-            candidateDate: null,
-            candidateTimeSlot: null,
-            actionRequired: 'PROMPT_MANUAL_INPUT_OR_SKIP',
-            resolvedStatus: 'UNRESOLVED',
-          },
-          uploadedFromOfflineCache: false,
-        };
-      } else {
-        setPostVisitError(
-          '請先在步驟 1 錄音或輸入看診重點，再點步驟 2 整理後發布給家人。'
-        );
-        return;
+    if (!activeVisit || publishingRef.current) return;
+    publishingRef.current = true;
+    try {
+      let summaryOverride: PostVisitSummary | undefined;
+      if (!activeVisit.postVisitSummary) {
+        if (manualTranscript.trim()) {
+          // Build summary and pass atomically into onPublishSummary to avoid stale closure drop
+          const nowIso = new Date().toISOString();
+          const lines = manualTranscript
+            .split(/[。\n]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          summaryOverride = {
+            summaryId: createEntityId('sum-direct'),
+            createdAt: nowIso,
+            publishStatus: 'DRAFT_PENDING_REVIEW',
+            publishedAt: null,
+            publishedByName: null,
+            lastEditedByName: currentUser.displayName,
+            lastEditedAt: nowIso,
+            transcript: manualTranscript.trim(),
+            audioDurationSeconds: recordedAudio?.durationSeconds ?? 0,
+            attachedPhotoName: photoFileName,
+            visitHighlights: lines.slice(0, 3),
+            doctorInstructions: lines.slice(0, 2),
+            medicationAndFollowUpNotes: ['請依醫囑按時用藥並追蹤回診。'],
+            nextVisitDetection: {
+              detected: false,
+              dateExpressionType: null,
+              rawSpeechExcerpt: null,
+              candidateDate: null,
+              candidateTimeSlot: null,
+              actionRequired: 'PROMPT_MANUAL_INPUT_OR_SKIP',
+              resolvedStatus: 'UNRESOLVED',
+            },
+            uploadedFromOfflineCache: false,
+          };
+        } else {
+          setPostVisitError(
+            '請先在步驟 1 錄音或輸入看診重點，再點步驟 2 整理後發布給家人。'
+          );
+          return;
+        }
       }
-    }
 
-    onPublishSummary(activeVisit.visitId, summaryOverride);
-    setPostVisitNotice(
-      `已將「${activeVisit.hospitalName} ${activeVisit.department}」看診結果分享至「家人動態」，全家人都能立即看到！`
-    );
+      onPublishSummary(activeVisit.visitId, summaryOverride);
+      setPostVisitNotice(
+        `已將「${activeVisit.hospitalName} ${activeVisit.department}」看診結果分享至「家人動態」，全家人都能立即看到！`
+      );
+    } finally {
+      window.setTimeout(() => {
+        publishingRef.current = false;
+      }, 300);
+    }
   };
 
   // Optional Pre-Visit handlers
   const handleGenerateQuestions = async () => {
-    if (!activeVisit) return;
+    if (!activeVisit || generatingQuestions || generatingRef.current) return;
+    qGenAbortRef.current?.abort();
+    const controller = new AbortController();
+    qGenAbortRef.current = controller;
+    generatingRef.current = true;
     setPreVisitError(null);
     setPreVisitNoApiNotice(null);
     setPreVisitMessage(null);
     setGeneratingQuestions(true);
 
     try {
-      const res = await fetch('/api/v1/visits/questions/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          careeName: activeCaree.nickname,
-          careeType: activeCaree.type,
-          hospitalName: activeVisit.hospitalName,
-          department: activeVisit.department,
-          selfReported: {
-            medicalHistory: activeCaree.selfReportedProfile.medicalHistory,
-            drugAllergies: activeCaree.selfReportedProfile.drugAllergies,
-            foodAllergies: activeCaree.selfReportedProfile.foodAllergies,
-          },
-          recentObservations: careeObservations.slice(0, 6),
-          guidedPrompts: activeVisit.guidedPrompts,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        '/api/v1/visits/questions/generate',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            careeName: activeCaree.nickname,
+            careeType: activeCaree.type,
+            hospitalName: activeVisit.hospitalName,
+            department: activeVisit.department,
+            selfReported: {
+              medicalHistory: activeCaree.selfReportedProfile.medicalHistory,
+              drugAllergies: activeCaree.selfReportedProfile.drugAllergies,
+              foodAllergies: activeCaree.selfReportedProfile.foodAllergies,
+            },
+            recentObservations: careeObservations.slice(0, 6),
+            guidedPrompts: activeVisit.guidedPrompts,
+          }),
+        },
+        22_000
+      );
+      if (!mountedRef.current || qGenAbortRef.current !== controller) return;
       const data = (await res.json().catch(() => ({}))) as {
         apiKeyMissing?: boolean;
         aiConnected?: boolean;
@@ -628,6 +708,7 @@ export default function VisitsTab({
         error?: string;
         message?: string;
       };
+      if (!mountedRef.current || qGenAbortRef.current !== controller) return;
       if (data.apiKeyMissing) {
         setPreVisitNoApiNotice(data.message || NO_API_KEY_MESSAGE);
         return;
@@ -660,36 +741,57 @@ export default function VisitsTab({
         ],
       }));
       setPreVisitMessage(assistantNote);
-    } catch {
-      setPreVisitError('網路連線或 AI 服務暫時無回應，請稍後再試一次。');
+    } catch (err) {
+      if (!mountedRef.current || qGenAbortRef.current !== controller) return;
+      setPreVisitError(
+        isAbortOrTimeoutError(err)
+          ? 'AI 提問產出逾時，請稍後再試一次。'
+          : '網路連線或 AI 服務暫時無回應，請稍後再試一次。'
+      );
     } finally {
-      setGeneratingQuestions(false);
+      if (qGenAbortRef.current === controller) {
+        qGenAbortRef.current = null;
+        generatingRef.current = false;
+        if (mountedRef.current) {
+          setGeneratingQuestions(false);
+        }
+      }
     }
   };
 
   const handleRefineQuestions = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeVisit || !refineInput.trim()) return;
+    if (!activeVisit || !refineInput.trim() || refining || refiningRef.current) return;
     const instruction = refineInput.trim();
+    qRefAbortRef.current?.abort();
+    const controller = new AbortController();
+    qRefAbortRef.current = controller;
+    refiningRef.current = true;
     setPreVisitError(null);
     setPreVisitNoApiNotice(null);
     setRefining(true);
 
     try {
-      const res = await fetch('/api/v1/visits/questions/refine', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          careeName: activeCaree.nickname,
-          currentQuestions: activeVisit.doctorQuestions,
-          instruction,
-          selfReported: {
-            medicalHistory: activeCaree.selfReportedProfile.medicalHistory,
-            drugAllergies: activeCaree.selfReportedProfile.drugAllergies,
-            foodAllergies: activeCaree.selfReportedProfile.foodAllergies,
-          },
-        }),
-      });
+      const res = await fetchWithTimeout(
+        '/api/v1/visits/questions/refine',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            careeName: activeCaree.nickname,
+            currentQuestions: activeVisit.doctorQuestions,
+            instruction,
+            selfReported: {
+              medicalHistory: activeCaree.selfReportedProfile.medicalHistory,
+              drugAllergies: activeCaree.selfReportedProfile.drugAllergies,
+              foodAllergies: activeCaree.selfReportedProfile.foodAllergies,
+            },
+          }),
+        },
+        22_000
+      );
+      if (!mountedRef.current || qRefAbortRef.current !== controller) return;
       const data = (await res.json().catch(() => ({}))) as {
         apiKeyMissing?: boolean;
         aiConnected?: boolean;
@@ -698,6 +800,7 @@ export default function VisitsTab({
         error?: string;
         message?: string;
       };
+      if (!mountedRef.current || qRefAbortRef.current !== controller) return;
       if (data.apiKeyMissing) {
         setPreVisitNoApiNotice(data.message || NO_API_KEY_MESSAGE);
         return;
@@ -731,10 +834,21 @@ export default function VisitsTab({
           },
         ],
       }));
-    } catch {
-      setPreVisitError('網路連線異常，提問清單微調暫時無法回應，請稍後再試。');
+    } catch (err) {
+      if (!mountedRef.current || qRefAbortRef.current !== controller) return;
+      setPreVisitError(
+        isAbortOrTimeoutError(err)
+          ? '提問清單微調逾時，請稍後再試一次。'
+          : '網路連線異常，提問清單微調暫時無法回應，請稍後再試。'
+      );
     } finally {
-      setRefining(false);
+      if (qRefAbortRef.current === controller) {
+        qRefAbortRef.current = null;
+        refiningRef.current = false;
+        if (mountedRef.current) {
+          setRefining(false);
+        }
+      }
     }
   };
 
@@ -1198,27 +1312,40 @@ export default function VisitsTab({
             id="visit-manual-transcript"
             value={manualTranscript}
             onChange={(e) => setManualTranscript(e.target.value)}
+            maxLength={4000}
             rows={3}
             placeholder="例：醫師說最近早上血壓偏高，降血壓藥改成早上飯後吃半顆；開立三個月慢箋，交代兩週後上午回診追蹤。"
             className="w-full rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] focus:bg-[#FFFFFF] px-3.5 py-2.5 text-base text-[#2B2D42] placeholder:text-[#9CA3AF] leading-relaxed transition-colors"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <span className="text-xs text-[#6B7280]">
+            <span className="text-xs text-[#6B7280] break-all">
               {photoFileName
                 ? `已附加單據：${photoFileName}`
-                : '選填：藥袋或預約單照片'}
+                : '選填：藥袋或預約單照片（自動壓縮）'}
             </span>
-            <label className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5EDE4] hover:bg-[#ECE0D3] px-3 min-h-[44px] text-xs sm:text-sm font-bold text-[#2B2D42] cursor-pointer shrink-0 transition-colors">
-              <Camera className="h-4 w-4 text-[#2A9D8F] shrink-0" />
-              <span>{photoFileName ? '更換照片' : '附加單據照片'}</span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handlePhotoUpload}
-                className="hidden"
-              />
-            </label>
+            <div className="flex items-center gap-2 shrink-0">
+              {photoFileName && (
+                <button
+                  type="button"
+                  onClick={handleRemovePhoto}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#F5C6C6] bg-[#FDF2F2] hover:bg-[#FCE8E8] px-3 min-h-[44px] text-xs font-bold text-[#C53030] transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>移除照片</span>
+                </button>
+              )}
+              <label className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5EDE4] hover:bg-[#ECE0D3] px-3 min-h-[44px] text-xs sm:text-sm font-bold text-[#2B2D42] cursor-pointer shrink-0 transition-colors">
+                <Camera className="h-4 w-4 text-[#2A9D8F] shrink-0" />
+                <span>{photoFileName ? '更換照片' : '附加單據照片'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => void handlePhotoUpload(e)}
+                  className="hidden"
+                />
+              </label>
+            </div>
           </div>
         </div>
 
