@@ -418,6 +418,7 @@ export function createSeedData() {
         transcript:
           '醫師量測血壓 138/82，表示氣溫偏低血管收縮，早上起床先坐床邊一分鐘再起身；若出現持續頭暈，1/6 回台大心臟內科時把這幾天的血壓紀錄帶給主治醫師看。另外提醒病歷已註記盤尼西林過敏。',
         audioDurationSeconds: 168,
+        attachedPhotoName: null,
         visitHighlights: [
           '現場血壓 138/82 mmHg，評估與早晚溫差大有關，尚無急性異常。',
           '再次確認盤尼西林類抗生素過敏註記，冬季保暖與慢步活動即可。',
@@ -674,7 +675,6 @@ export function createSeedData() {
       selectedPharmacyId: 'ph-daan-04',
       refills: [
         {
-          refillId: 'refill-lip-1',
           refillSequence: 1 as const,
           windowStartDate: '2026-12-10',
           windowEndDate: '2026-12-20',
@@ -686,7 +686,6 @@ export function createSeedData() {
           version: 2,
         },
         {
-          refillId: 'refill-lip-2',
           refillSequence: 2 as const,
           windowStartDate: '2026-12-28',
           windowEndDate: '2027-01-17',
@@ -698,7 +697,6 @@ export function createSeedData() {
           version: 1,
         },
         {
-          refillId: 'refill-lip-3',
           refillSequence: 3 as const,
           windowStartDate: '2027-01-25',
           windowEndDate: '2027-02-14',
@@ -785,7 +783,7 @@ export function createSeedData() {
     {
       id: 'notif-demo-20270106-rx',
       careeId: 'caree-grandma',
-      category: 'REFILL_AVAILABLE',
+      category: 'REFILL_REMINDER',
       title: '血脂控制慢箋第 2 次開放領藥（12/28 – 01/17）',
       body: '可攜帶健保卡與紙本處方箋至「忠孝長青社區藥局」預約領藥，領完後記得標記已領藥避免重複前往。',
       createdAt: '2027-01-05T09:00:00+08:00',
