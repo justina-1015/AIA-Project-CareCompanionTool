@@ -90,3 +90,71 @@ export function buildAllergyInlineSummary(
   if (parts.length === 0) return null;
   return parts.join('、');
 }
+
+/**
+ * 純函式：移除指定看診紀錄、解除其他摘要之回診連結、移除失效導向通知，並補上一筆刪除活動通知
+ */
+export function removeVisitAndCleanReferences(params: {
+  visits: VisitSchedule[];
+  notifications: FamilyNotification[];
+  visitId: string;
+  careeNickname: string;
+  actorName: string;
+  createNotifId: () => string;
+  nowIso?: string;
+}): {
+  targetVisit: VisitSchedule | null;
+  visits: VisitSchedule[];
+  notifications: FamilyNotification[];
+} {
+  const {
+    visits,
+    notifications,
+    visitId,
+    careeNickname,
+    actorName,
+    createNotifId,
+    nowIso = new Date().toISOString(),
+  } = params;
+  const targetVisit = visits.find((v) => v.visitId === visitId) ?? null;
+  if (!targetVisit) {
+    return { targetVisit: null, visits, notifications };
+  }
+
+  const nextVisits = visits
+    .filter((v) => v.visitId !== visitId)
+    .map((v) =>
+      v.postVisitSummary?.nextVisitDetection?.linkedNextVisitId === visitId
+        ? {
+            ...v,
+            postVisitSummary: {
+              ...v.postVisitSummary,
+              nextVisitDetection: {
+                ...v.postVisitSummary.nextVisitDetection,
+                linkedNextVisitId: undefined,
+                resolvedStatus: 'UNRESOLVED' as const,
+              },
+            },
+          }
+        : v
+    );
+
+  const nextNotifications: FamilyNotification[] = [
+    {
+      id: createNotifId(),
+      careeId: targetVisit.careeId,
+      category: 'VISIT_REMINDER_24H',
+      title: `已刪除看診紀錄：${targetVisit.hospitalName} ${targetVisit.department}`,
+      body: `${actorName} 已刪除 ${careeNickname} ${targetVisit.scheduledDate.replaceAll(
+        '-',
+        '/'
+      )} 的看診紀錄。`,
+      createdAt: nowIso,
+      read: false,
+      targetTab: 'activity',
+    },
+    ...notifications.filter((n) => n.targetVisitId !== visitId),
+  ];
+
+  return { targetVisit, visits: nextVisits, notifications: nextNotifications };
+}

@@ -4,7 +4,10 @@ import React, { useEffect, useRef } from 'react';
 import 'leaflet/dist/leaflet.css';
 import type { LayerGroup, Map as LeafletMap } from 'leaflet';
 import { Crosshair, Minus, Plus } from 'lucide-react';
-import type { GeoLatLng } from '@/lib/calendar-utils';
+import {
+  formatDistanceLabel,
+  type GeoLatLng,
+} from '@/lib/calendar-utils';
 import type { PharmacyPartner } from '@/lib/types';
 
 export interface RealMapPharmacyEntry {
@@ -176,10 +179,7 @@ export default function RealPharmacyLeafletMap({
       for (const entry of rankedPharmacies) {
         const isSelected = activeEntry?.pharmacy.pharmacyId === entry.pharmacy.pharmacyId;
         const shortName = escapeHtml(entry.pharmacy.name.split('（')[0]);
-        const distLabel =
-          entry.meters >= 1000
-            ? `${(entry.meters / 1000).toFixed(1)}km`
-            : `${entry.meters}m`;
+        const distLabel = formatDistanceLabel(entry.meters, 'compact');
 
         const bg = isSelected ? '#2A9D8F' : '#FFFFFF';
         const fg = isSelected ? '#FFFFFF' : '#E07A38';

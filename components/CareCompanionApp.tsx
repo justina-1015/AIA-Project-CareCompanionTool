@@ -1,6 +1,14 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Accessibility,
@@ -32,8 +40,10 @@ import AddOrLinkCareeSheet from './AddOrLinkCareeSheet';
 import VisitsTab from './VisitsTab';
 import FamilyActivityTab from './FamilyActivityTab';
 import PrescriptionsTab from './PrescriptionsTab';
-import PharmacyPartnerPortal from './PharmacyPartnerPortal';
 import CloudAccountSheet, { type ActiveCloudSession } from './CloudAccountSheet';
+
+// Lazy-load B2B pharmacy portal so consumer family users don't download it
+const PharmacyPartnerPortal = lazy(() => import('./PharmacyPartnerPortal'));
 import CloudAuthGate from './CloudAuthGate';
 import FloatingPharmacyHelper from './FloatingPharmacyHelper';
 import type {
@@ -66,7 +76,10 @@ import {
   canCancelVisit,
   parseYearMonth,
 } from '@/lib/calendar-utils';
-import { countUnreadFamilyNotifications } from '@/lib/home-utils';
+import {
+  countUnreadFamilyNotifications,
+  removeVisitAndCleanReferences,
+} from '@/lib/home-utils';
 import type {
   AppTab,
   Caree,
@@ -680,9 +693,10 @@ export default function CareCompanionApp() {
       return;
     }
     if (!cloudReadyRef.current) return;
-    if (JSON.stringify(nextPayload) === lastSavedCloudJsonRef.current) return;
 
+    // Defer JSON.stringify inside debounce so rapid UI updates never stall the main thread
     const timer = window.setTimeout(() => {
+      if (JSON.stringify(nextPayload) === lastSavedCloudJsonRef.current) return;
       void flushCloudStateSave();
     }, 600);
     return () => window.clearTimeout(timer);
@@ -1761,46 +1775,22 @@ export default function CareCompanionApp() {
   const handleDeleteVisit = (visitId: string) => {
     const targetVisit = visits.find((v) => v.visitId === visitId);
     if (!targetVisit) return;
-    const remaining = visits
-      .filter((v) => v.visitId !== visitId)
-      .map((v) =>
-        v.postVisitSummary?.nextVisitDetection?.linkedNextVisitId === visitId
-          ? {
-              ...v,
-              postVisitSummary: {
-                ...v.postVisitSummary,
-                nextVisitDetection: {
-                  ...v.postVisitSummary.nextVisitDetection,
-                  linkedNextVisitId: undefined,
-                  resolvedStatus: 'UNRESOLVED' as const,
-                },
-              },
-            }
-          : v
-      );
-    setVisits(remaining);
+    const targetCaree = carees.find((c) => c.careeId === targetVisit.careeId);
+    const cleaned = removeVisitAndCleanReferences({
+      visits,
+      notifications,
+      visitId,
+      careeNickname: targetCaree?.nickname ?? '',
+      actorName: currentUser.displayName,
+      createNotifId: () => createEntityId('notif'),
+    });
+    setVisits(cleaned.visits);
+    setNotifications(cleaned.notifications);
 
     if (selectedVisitId === visitId) {
       setSelectedVisitId(null);
     }
 
-    const targetCaree = carees.find((c) => c.careeId === targetVisit.careeId);
-    setNotifications((prev) => [
-      {
-        id: createEntityId('notif'),
-        careeId: targetVisit.careeId,
-        category: 'VISIT_REMINDER_24H',
-        title: `已刪除看診紀錄：${targetVisit.hospitalName} ${targetVisit.department}`,
-        body: `${currentUser.displayName} 已刪除 ${targetCaree?.nickname ?? ''} ${targetVisit.scheduledDate.replaceAll(
-          '-',
-          '/'
-        )} 的看診紀錄。`,
-        createdAt: new Date().toISOString(),
-        read: false,
-        targetTab: 'activity',
-      },
-      ...prev.filter((n) => n.targetVisitId !== visitId),
-    ]);
     showToast(
       `已刪除 ${targetVisit.scheduledDate.replaceAll('-', '/')} ${targetVisit.hospitalName} ${targetVisit.department} 看診紀錄。`
     );
@@ -2204,29 +2194,37 @@ export default function CareCompanionApp() {
   // =========================================================================
   if (isPharmacyPartner) {
     return (
-      <PharmacyPartnerPortal
-        key={currentUser.linkedPharmacyId ?? 'ph-daan-01'}
-        currentUser={currentUser}
-        activePersona={activePersona}
-        claimedCoupons={claimedCoupons}
-        elderMode={elderMode}
-        themeMode={themeMode}
-        onToggleThemeMode={toggleThemeMode}
-        onCouponRedeemed={(updated) => {
-          setClaimedCoupons((prev) =>
-            prev.map((c) =>
-              c.couponCode === updated.couponCode
-                ? { ...updated, ownerUserId: c.ownerUserId }
-                : c
-            )
-          );
-        }}
-        onOpenPersonaSheet={() => setShowCloudAccountSheet(true)}
-        onOpenSettingsSheet={() => setShowAppSettingsSheet(true)}
-        onKnowledgeMutated={() => setKnowledgeRevision((n) => n + 1)}
+      <Suspense
+        fallback={
+          <div className="h-[100dvh] flex items-center justify-center bg-[#FFFBF7] text-sm font-bold text-[#2B2D42]">
+            正在載入合作藥局端…
+          </div>
+        }
       >
-        {sharedOverlaySheets}
-      </PharmacyPartnerPortal>
+        <PharmacyPartnerPortal
+          key={currentUser.linkedPharmacyId ?? 'ph-daan-01'}
+          currentUser={currentUser}
+          activePersona={activePersona}
+          claimedCoupons={claimedCoupons}
+          elderMode={elderMode}
+          themeMode={themeMode}
+          onToggleThemeMode={toggleThemeMode}
+          onCouponRedeemed={(updated) => {
+            setClaimedCoupons((prev) =>
+              prev.map((c) =>
+                c.couponCode === updated.couponCode
+                  ? { ...updated, ownerUserId: c.ownerUserId }
+                  : c
+              )
+            );
+          }}
+          onOpenPersonaSheet={() => setShowCloudAccountSheet(true)}
+          onOpenSettingsSheet={() => setShowAppSettingsSheet(true)}
+          onKnowledgeMutated={() => setKnowledgeRevision((n) => n + 1)}
+        >
+          {sharedOverlaySheets}
+        </PharmacyPartnerPortal>
+      </Suspense>
     );
   }
 
