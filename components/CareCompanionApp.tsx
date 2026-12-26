@@ -1370,6 +1370,54 @@ export default function CareCompanionApp() {
     );
   };
 
+  const handleDeleteVisit = (visitId: string) => {
+    const targetVisit = visits.find((v) => v.visitId === visitId);
+    if (!targetVisit) return;
+    const remaining = visits
+      .filter((v) => v.visitId !== visitId)
+      .map((v) =>
+        v.postVisitSummary?.nextVisitDetection?.linkedNextVisitId === visitId
+          ? {
+              ...v,
+              postVisitSummary: {
+                ...v.postVisitSummary,
+                nextVisitDetection: {
+                  ...v.postVisitSummary.nextVisitDetection,
+                  linkedNextVisitId: undefined,
+                  resolvedStatus: 'UNRESOLVED' as const,
+                },
+              },
+            }
+          : v
+      );
+    setVisits(remaining);
+
+    if (selectedVisitId === visitId) {
+      setSelectedVisitId(null);
+    }
+
+    const targetCaree = carees.find((c) => c.careeId === targetVisit.careeId);
+    setNotifications((prev) => [
+      {
+        id: createEntityId('notif'),
+        careeId: targetVisit.careeId,
+        category: 'VISIT_REMINDER_24H',
+        title: `已刪除看診紀錄：${targetVisit.hospitalName} ${targetVisit.department}`,
+        body: `${currentUser.displayName} 已刪除 ${targetCaree?.nickname ?? ''} ${targetVisit.scheduledDate.replaceAll(
+          '-',
+          '/'
+        )} 的看診紀錄。`,
+        createdAt: new Date().toISOString(),
+        read: false,
+        targetTab: 'activity',
+      },
+      ...prev.filter((n) => n.targetVisitId !== visitId),
+    ]);
+    showToast(
+      `已刪除 ${targetVisit.scheduledDate.replaceAll('-', '/')} ${targetVisit.hospitalName} ${targetVisit.department} 看診紀錄。`
+    );
+  };
+
   const handlePreVisitReady = (visit: VisitSchedule) => {
     const target = carees.find((c) => c.careeId === visit.careeId);
     setNotifications((prev) => [
@@ -2072,6 +2120,7 @@ export default function CareCompanionApp() {
                         onCreateVisit={handleCreateVisit}
                         onUpdateVisit={handleUpdateVisit}
                         onCancelVisit={handleCancelVisit}
+                        onDeleteVisit={handleDeleteVisit}
                         onPreVisitReady={handlePreVisitReady}
                         onPublishSummary={handlePublishSummary}
                         onOpenSelfReportedEditor={(careeId) =>
@@ -2106,6 +2155,7 @@ export default function CareCompanionApp() {
                         onOpenAddVisit={(dateStr) =>
                           setHomeAddVisitDate(dateStr)
                         }
+                        onDeleteVisit={handleDeleteVisit}
                         onAddPrescription={(rx) =>
                           setPrescriptions((prev) => [rx, ...prev])
                         }

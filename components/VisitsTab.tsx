@@ -86,6 +86,7 @@ interface VisitsTabProps {
     updater: (v: VisitSchedule) => VisitSchedule
   ) => void;
   onCancelVisit: (visitId: string) => void;
+  onDeleteVisit?: (visitId: string) => void;
   onPreVisitReady: (visit: VisitSchedule) => void;
   onPublishSummary: (visitId: string) => void;
   onOpenSelfReportedEditor?: (careeId: string) => void;
@@ -117,6 +118,7 @@ export default function VisitsTab({
   onCreateVisit,
   onUpdateVisit,
   onCancelVisit,
+  onDeleteVisit,
   onPreVisitReady,
   onPublishSummary,
   onOpenSelfReportedEditor,
@@ -811,7 +813,7 @@ export default function VisitsTab({
               </span>
             )}
 
-            {allowCancelVisit && (
+            {(allowCancelVisit || Boolean(onDeleteVisit)) && (
               <>
                 <button
                   type="button"
@@ -827,19 +829,20 @@ export default function VisitsTab({
                 {moreMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-12 z-30 min-w-[144px] rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] shadow-lg py-1"
+                    className="absolute right-0 top-12 z-30 min-w-[160px] rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] shadow-lg py-1"
                   >
                     <button
                       type="button"
                       role="menuitem"
+                      data-testid="visit-delete-menu-item"
                       onClick={() => {
                         setMoreMenuOpen(false);
                         setShowCancelConfirm(true);
                       }}
-                      className="w-full min-h-[44px] px-3.5 text-left text-sm font-semibold text-[#C53030] hover:bg-[#FDF2F2] flex items-center gap-2"
+                      className="w-full min-h-[44px] px-3.5 text-left text-sm font-semibold text-[#C53030] hover:bg-[#FDF2F2] flex items-center gap-2 whitespace-nowrap"
                     >
                       <Trash2 className="h-4 w-4 shrink-0" />
-                      <span>取消此診</span>
+                      <span>{allowCancelVisit ? '取消此診' : '刪除看診紀錄'}</span>
                     </button>
                   </div>
                 )}
@@ -1745,11 +1748,15 @@ export default function VisitsTab({
         </AccessibleCard>
       </section>
 
-      {/* Cancel Visit Confirmation Bottom Sheet */}
+      {/* Cancel / Delete Visit Confirmation Bottom Sheet */}
       <AccessibleBottomSheet
-        open={showCancelConfirm && allowCancelVisit}
-        title="確認取消此看診行程？"
-        subtitle="取消後將從看診清單移除，並同步取消該筆提醒"
+        open={showCancelConfirm && (allowCancelVisit || Boolean(onDeleteVisit))}
+        title={allowCancelVisit ? '確認取消此看診行程？' : '確認刪除此看診紀錄？'}
+        subtitle={
+          allowCancelVisit
+            ? '取消後將從看診清單移除，並同步取消該筆提醒'
+            : '刪除後將自家庭月曆與紀錄中永久移除，無法復原'
+        }
         onClose={() => setShowCancelConfirm(false)}
       >
         <div className="space-y-4">
@@ -1763,21 +1770,31 @@ export default function VisitsTab({
               {formatTimeSlotLabel(activeVisit.timeSlot)} · 陪診人：
               {activeVisit.assignedCompanionName}
             </p>
+            {!allowCancelVisit && (
+              <p className="text-xs font-semibold pt-1">
+                注意：此筆紀錄已完成或包含診後摘要，確定要一併刪除嗎？
+              </p>
+            )}
           </div>
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <AccessibleButton
               type="button"
               variant="danger"
               elderMode={elderMode}
+              data-testid="confirm-delete-visit-btn"
               className="w-full sm:flex-1"
               onClick={() => {
-                onCancelVisit(activeVisit.visitId);
+                if (allowCancelVisit) {
+                  onCancelVisit(activeVisit.visitId);
+                } else if (onDeleteVisit) {
+                  onDeleteVisit(activeVisit.visitId);
+                }
                 setShowCancelConfirm(false);
                 onBackToHome();
               }}
             >
               <Trash2 className="h-4 w-4 shrink-0" />
-              <span>確定取消看診</span>
+              <span>{allowCancelVisit ? '確定取消看診' : '確定刪除紀錄'}</span>
             </AccessibleButton>
             <AccessibleButton
               type="button"

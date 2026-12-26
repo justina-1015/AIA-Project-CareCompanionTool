@@ -23,10 +23,12 @@ import {
   ShieldCheck,
   Stethoscope,
   Store,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
   AccessibleAlert,
+  AccessibleBottomSheet,
   AccessibleButton,
   AccessibleCard,
 } from './ui/AccessiblePrimitives';
@@ -70,6 +72,7 @@ interface HomeHubTabProps {
   onOpenVoiceDailyRecord: () => void;
   onOpenVisit: (careeId: string, visitId: string) => void;
   onOpenAddVisit: (dateStr: string) => void;
+  onDeleteVisit?: (visitId: string) => void;
   onAddPrescription: (rx: Prescription) => void;
   onOpenSelfReportedEditor: (careeId: string) => void;
   onSelfConfirmAction: (
@@ -126,6 +129,7 @@ export default function HomeHubTab({
   onOpenVoiceDailyRecord,
   onOpenVisit,
   onOpenAddVisit,
+  onDeleteVisit,
   onAddPrescription,
   onOpenSelfReportedEditor,
   onSelfConfirmAction,
@@ -146,6 +150,8 @@ export default function HomeHubTab({
   const [calendarExpanded, setCalendarExpanded] = useState(false);
   const [showAllVisits, setShowAllVisits] = useState(false);
   const [showAddRxModal, setShowAddRxModal] = useState(false);
+  const [pendingDeleteVisit, setPendingDeleteVisit] =
+    useState<VisitSchedule | null>(null);
 
   const initialYm = parseYearMonth(effectiveToday);
   const [monthCursor, setMonthCursor] = useState<{
@@ -1134,43 +1140,59 @@ export default function HomeHubTab({
                 v.postVisitSummary?.publishStatus === 'PUBLISHED';
 
               return (
-                <button
+                <div
                   key={v.visitId}
-                  type="button"
-                  data-testid={`home-visit-card-${v.visitId}`}
-                  onClick={() => onOpenVisit(v.careeId, v.visitId)}
-                  className="w-full min-h-[50px] px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#FFFBF7] active:bg-[#F5EDE4] transition-colors"
+                  className="flex items-center hover:bg-[#FFFBF7] transition-colors"
                 >
-                  <div className="min-w-0 flex-1 flex items-center gap-2.5">
-                    <span
-                      aria-hidden="true"
-                      title={isPublished ? '已分享' : meta.shortLabel}
-                      className={`h-2 w-2 rounded-full shrink-0 ${meta.dotClass}`}
-                    />
-                    <span className="font-mono text-xs sm:text-sm font-semibold text-[#6B7280] tabular-nums shrink-0">
-                      {v.scheduledDate.slice(5).replace('-', '/')}
-                    </span>
-                    <span className="text-sm sm:text-base font-bold text-[#2B2D42] truncate">
-                      {v.hospitalName} {v.department}
-                    </span>
-                  </div>
+                  <button
+                    type="button"
+                    data-testid={`home-visit-card-${v.visitId}`}
+                    onClick={() => onOpenVisit(v.careeId, v.visitId)}
+                    className="flex-1 min-w-0 min-h-[50px] pl-4 pr-2 py-2.5 flex items-center justify-between gap-3 text-left active:bg-[#F5EDE4] transition-colors"
+                  >
+                    <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        title={isPublished ? '已分享' : meta.shortLabel}
+                        className={`h-2 w-2 rounded-full shrink-0 ${meta.dotClass}`}
+                      />
+                      <span className="font-mono text-xs sm:text-sm font-semibold text-[#6B7280] tabular-nums shrink-0">
+                        {v.scheduledDate.slice(5).replace('-', '/')}
+                      </span>
+                      <span className="text-sm sm:text-base font-bold text-[#2B2D42] truncate">
+                        {v.hospitalName} {v.department}
+                      </span>
+                    </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-xs font-semibold text-[#6B7280] whitespace-nowrap">
-                      {isPublished
-                        ? '已分享'
-                        : light === 'yellow'
-                          ? '已準備'
-                          : light === 'green'
-                            ? '已完成'
-                            : '已預約'}
-                    </span>
-                    <ChevronRight
-                      className="h-4 w-4 text-[#9CA3AF]"
-                      aria-hidden="true"
-                    />
-                  </div>
-                </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-semibold text-[#6B7280] whitespace-nowrap">
+                        {isPublished
+                          ? '已分享'
+                          : light === 'yellow'
+                            ? '已準備'
+                            : light === 'green'
+                              ? '已完成'
+                              : '已預約'}
+                      </span>
+                      <ChevronRight
+                        className="h-4 w-4 text-[#9CA3AF]"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </button>
+                  {onDeleteVisit && (
+                    <button
+                      type="button"
+                      data-testid={`home-delete-visit-btn-${v.visitId}`}
+                      aria-label={`刪除 ${v.scheduledDate.slice(5).replace('-', '/')} ${v.hospitalName} ${v.department}`}
+                      title="刪除看診"
+                      onClick={() => setPendingDeleteVisit(v)}
+                      className="min-h-[44px] min-w-[44px] mr-1.5 rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -1317,41 +1339,59 @@ export default function HomeHubTab({
                                 const light = getVisitTrafficLight(v);
                                 const meta = TRAFFIC_LIGHT_META[light];
                                 return (
-                                  <button
+                                  <div
                                     key={`modal-visit-${v.visitId}`}
-                                    type="button"
-                                    onClick={() => {
-                                      setDayModalOpen(false);
-                                      onOpenVisit(v.careeId, v.visitId);
-                                    }}
-                                    className={`w-full text-left rounded-2xl border p-3.5 transition-all hover:brightness-[0.98] flex items-center justify-between gap-3 min-h-[52px] ${meta.cellBgClass}`}
+                                    className={`w-full rounded-2xl border transition-all flex items-center gap-1.5 pr-1.5 ${meta.cellBgClass}`}
                                   >
-                                    <div className="min-w-0 space-y-1">
-                                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                                        <span
-                                          className={`inline-flex items-center gap-1 font-bold ${meta.cellTextClass}`}
-                                        >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDayModalOpen(false);
+                                        onOpenVisit(v.careeId, v.visitId);
+                                      }}
+                                      className="flex-1 min-w-0 text-left p-3.5 hover:brightness-[0.98] flex items-center justify-between gap-2 min-h-[52px]"
+                                    >
+                                      <div className="min-w-0 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                                           <span
-                                            className={`h-2 w-2 rounded-full ${meta.dotClass}`}
-                                          />
-                                          <span>{meta.shortLabel}</span>
-                                        </span>
-                                        {caree && (
-                                          <span className="font-extrabold text-[#2B2D42]">
-                                            · {caree.nickname}
+                                            className={`inline-flex items-center gap-1 font-bold ${meta.cellTextClass}`}
+                                          >
+                                            <span
+                                              className={`h-2 w-2 rounded-full ${meta.dotClass}`}
+                                            />
+                                            <span>{meta.shortLabel}</span>
                                           </span>
-                                        )}
+                                          {caree && (
+                                            <span className="font-extrabold text-[#2B2D42]">
+                                              · {caree.nickname}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="font-extrabold text-[#2B2D42] text-sm sm:text-base break-words whitespace-normal">
+                                          {formatTimeSlotLabel(v.timeSlot)} ·{' '}
+                                          {v.hospitalName} {v.department}
+                                        </p>
+                                        <p className="text-xs text-[#6B7280] break-words whitespace-normal">
+                                          陪診人：{v.assignedCompanionName} · 點選直接紀錄結果與分享
+                                        </p>
                                       </div>
-                                      <p className="font-extrabold text-[#2B2D42] text-sm sm:text-base break-words whitespace-normal">
-                                        {formatTimeSlotLabel(v.timeSlot)} ·{' '}
-                                        {v.hospitalName} {v.department}
-                                      </p>
-                                      <p className="text-xs text-[#6B7280] break-words whitespace-normal">
-                                        陪診人：{v.assignedCompanionName} · 點選直接紀錄結果與分享
-                                      </p>
-                                    </div>
-                                    <ChevronRight className="h-5 w-5 text-[#6B7280] shrink-0" />
-                                  </button>
+                                      <ChevronRight className="h-5 w-5 text-[#6B7280] shrink-0" />
+                                    </button>
+                                    {onDeleteVisit && (
+                                      <button
+                                        type="button"
+                                        aria-label={`刪除 ${v.hospitalName} ${v.department}`}
+                                        title="刪除看診"
+                                        onClick={() => {
+                                          setDayModalOpen(false);
+                                          setPendingDeleteVisit(v);
+                                        }}
+                                        className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                                      >
+                                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                      </button>
+                                    )}
+                                  </div>
                                 );
                               })}
                             </div>
@@ -1477,6 +1517,61 @@ export default function HomeHubTab({
           </AnimatePresence>,
           document.body
         )}
+
+      {/* Confirm Delete Visit Sheet from Home list / calendar modal */}
+      <AccessibleBottomSheet
+        open={Boolean(pendingDeleteVisit && onDeleteVisit)}
+        title="確認刪除此看診紀錄？"
+        subtitle="刪除後將自家庭月曆與紀錄中移除，無法復原"
+        onClose={() => setPendingDeleteVisit(null)}
+      >
+        {pendingDeleteVisit && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-[#F5C6C6] bg-[#FDF2F2] p-4 space-y-1.5 text-sm text-[#C53030]">
+              <p className="font-bold">
+                {careeMap.get(pendingDeleteVisit.careeId)?.nickname ?? ''} ·{' '}
+                {pendingDeleteVisit.hospitalName} {pendingDeleteVisit.department}
+              </p>
+              <p className="font-mono text-xs tabular-nums">
+                時間：{pendingDeleteVisit.scheduledDate.replaceAll('-', '/')}{' '}
+                {formatTimeSlotLabel(pendingDeleteVisit.timeSlot)} · 陪診人：
+                {pendingDeleteVisit.assignedCompanionName}
+              </p>
+              {(pendingDeleteVisit.status === 'COMPLETED' ||
+                Boolean(pendingDeleteVisit.postVisitSummary)) && (
+                <p className="text-xs font-semibold pt-1">
+                  注意：此筆紀錄已完成或包含診後摘要，確定要一併刪除嗎？
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 pt-1">
+              <AccessibleButton
+                type="button"
+                variant="danger"
+                elderMode={elderMode}
+                data-testid="home-confirm-delete-visit-btn"
+                className="w-full sm:flex-1"
+                onClick={() => {
+                  onDeleteVisit?.(pendingDeleteVisit.visitId);
+                  setPendingDeleteVisit(null);
+                }}
+              >
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span>確定刪除看診</span>
+              </AccessibleButton>
+              <AccessibleButton
+                type="button"
+                variant="secondary"
+                elderMode={elderMode}
+                className="w-full sm:w-auto"
+                onClick={() => setPendingDeleteVisit(null)}
+              >
+                返回保留
+              </AccessibleButton>
+            </div>
+          </div>
+        )}
+      </AccessibleBottomSheet>
     </div>
   );
 }
