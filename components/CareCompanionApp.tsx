@@ -1031,7 +1031,7 @@ export default function CareCompanionApp() {
     ]);
     showToast(
       approve
-        ? `已核准 ${req.requesterName} 加入「${target.nickname}」，歸檔至「家庭協作紀錄」！`
+        ? `已核准 ${req.requesterName} 加入「${target.nickname}」，歸檔至「家人動態」！`
         : `已婉拒 ${req.requesterName} 的串連申請。`
     );
   };
@@ -1107,7 +1107,7 @@ export default function CareCompanionApp() {
         },
         ...prev,
       ]);
-      showToast('已完成調整並歸入「家庭協作紀錄」，將待本人再次確認。');
+      showToast('已完成調整並歸入「家人動態」，將待本人再次確認。');
     } else if (sendForConfirmation) {
       setNotifications((prev) => [
         {
@@ -1137,7 +1137,7 @@ export default function CareCompanionApp() {
         },
         ...prev,
       ]);
-      showToast('已更新自述基本資料並記錄於家庭協作紀錄。');
+      showToast('已更新自述基本資料並記錄於家人動態。');
     }
   };
 
@@ -1239,7 +1239,7 @@ export default function CareCompanionApp() {
         },
         ...prev,
       ]);
-      showToast('本人已確認無誤！該待辦已移除並發布至「家庭協作紀錄」。');
+      showToast('本人已確認無誤！該待辦已移除並發布至「家人動態」。');
     } else {
       setNotifications((prev) => [
         {

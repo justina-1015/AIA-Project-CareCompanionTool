@@ -574,7 +574,7 @@ export default function PharmacyPartnerPortal({
                           onChange={(e) => setScanInput(e.target.value.toUpperCase())}
                           placeholder={
                             pharmacyId === 'ph-daan-02'
-                              ? '例：CARE-HEXP-5201'
+                              ? '例：CARE-RENA-5201'
                               : '例：CARE-DAAN-8821'
                           }
                           className="w-full rounded-2xl border border-[#D9D0C3] bg-[#FFFEFC] px-3.5 min-h-[48px] font-mono text-sm font-bold tracking-wider uppercase text-[#24313C]"

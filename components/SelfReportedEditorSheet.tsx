@@ -91,7 +91,7 @@ export default function SelfReportedEditorSheet({
               </span>
             </p>
             <p className="text-xs mt-1">
-              調整並儲存後，待處理提醒將完成並自動歸檔至「家庭協作紀錄」。
+              調整並儲存後，待處理提醒將完成並自動歸檔至「家人動態」。
             </p>
           </AccessibleAlert>
         )}

@@ -292,7 +292,7 @@ export const TEST_PERSONAS: TestPersona[] = [
       '安康鄰里社區藥局（大安仁愛店）駐店藥師後台，距離林阿嬤家僅 170 公尺（步行 2 分鐘）；可直接核銷林志豪持有的「大字體分藥盒折價 50 元」優惠碼 CARE-DAAN-8821，完全隔離病患病史。',
     verificationSteps: [
       '驗證後台僅顯示「安康鄰里社區藥局」去識別化曝光、領券與核銷轉換漏斗，零病患醫療個資外洩',
-      '輸入或點選本店優惠碼 CARE-DAAN-8821 驗證核銷成功；輸入他店碼 CARE-HEXP-5201 驗證拒絕核銷',
+      '輸入或點選本店優惠碼 CARE-DAAN-8821 驗證核銷成功；輸入他店碼 CARE-RENA-5201 驗證拒絕核銷',
       '於 RAG 知識庫管理非處方照護用品並測試藥局合規問答',
     ],
     verificationItems: [
@@ -302,7 +302,7 @@ export const TEST_PERSONAS: TestPersona[] = [
         actionStep:
           '核銷林志豪持有之本店優惠碼 CARE-DAAN-8821（大字體分藥盒折價 50 元）並測試跨店拒核',
         successCriteria:
-          '本店券核銷成功且轉換漏斗核銷數 +1；跨店代碼 CARE-HEXP-5201 明確阻斷拒絕核銷',
+          '本店券核銷成功且轉換漏斗核銷數 +1；跨店代碼 CARE-RENA-5201 明確阻斷拒絕核銷',
       },
       {
         itemId: 'p05-2',
