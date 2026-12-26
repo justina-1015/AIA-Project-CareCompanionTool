@@ -1,6 +1,6 @@
 # 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
-- **文件版本**：v1.2（對齊雙隔離 D1 資料庫、密碼登入閘門、真實 Leaflet 地圖、7 間合作藥局與正式版 UI 清理）
+- **文件版本**：v1.3（對齊雙隔離 D1 資料庫、密碼登入閘門、深色／明亮模式、17 間合作藥局、3 步驟看診紀錄介面與精簡小幫手回覆）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
 - **技術棧**：Next.js 15（App Router / Standalone）、React 19、TypeScript 5.9、Tailwind CSS v4、Motion、Leaflet + OpenStreetMap、`@google/genai`（預設 `gemini-3.5-flash-lite`）、`opencc-js`、Lucide Icons、`qrcode.react`；Cloudflare Workers 分支採用 `vinext`、`@vinext/cloudflare`、`@cloudflare/vite-plugin`、`cf` 與雙隔離 **Cloudflare D1** 資料庫
 - **盤點日期**：2026-12-26
@@ -24,7 +24,7 @@
 0.0 好家在 CareCompanion 全齡家庭陪診與用藥領藥協作服務
 ├── 1.0 系統基礎架構、雙隔離資料庫與雙分支部署
 │   ├── 1.1 雙分支部署架構（main: Standalone server.js / cloudflare-deploy: vinext Workers）
-│   ├── 1.2 全站高對比暖色無障礙設計系統、正式版去開發備註與高齡大字模式（Elder Mode）
+│   ├── 1.2 全站暖色無障礙設計系統、深色／明亮模式（Dark / Bright Mode）與高齡大字模式（Elder Mode）
 │   ├── 1.3 四分頁深色底部導覽列、分組設定選單與捲動歸零控制
 │   ├── 1.4 雙隔離 Cloudflare D1 持久化（health-db / commerce-db）、防重複寫入與離線佇列
 │   └── 1.5 單一來源 PRD 下載端點（?raw / asset/source 打包相容 Workers）
@@ -47,7 +47,7 @@
 │   ├── 5.1 門診月曆與同日多筆門診狀態原色切換器
 │   ├── 5.2 診前準備（5 題引導、行前清單、AI 生成／對話微調提問、跳過機制）
 │   ├── 5.3 看診當日模式（提問勾選、過敏紅框警示、現場錄音與單據上傳）
-│   ├── 5.4 診後摘要（AI 語音轉摘要、相對／絕對回診日偵測、發布共享）
+│   ├── 5.4 記錄看診結果與分享（3 步驟引導介面：錄音／輸入 → 確認重點 → 分享家人）
 │   └── 5.5 門診建立與取消規則（診後摘要完成／發布即鎖定不可取消）
 ├── 6.0 家人動態與通知中心
 │   ├── 6.1 跨角色家庭協作事件稽核軌跡與未讀計數
@@ -55,12 +55,12 @@
 ├── 7.0 慢箋 OCR、健保社區藥局媒合與優惠券模組
 │   ├── 7.1 雙頁籤架構（鄰近健保藥局／已存優惠券）
 │   ├── 7.2 健保慢箋期程計算、慢箋 OCR 建檔與前端 expectedVersion 樂觀鎖防重複領藥
-│   ├── 7.3 住址距離排序、真實 Leaflet + OpenStreetMap 地圖（7 門市）、標籤防重疊與營業資訊
-│   └── 7.4 合規廣告防火牆、優惠券通知去代碼、可用優先排序與 15 筆歸因優惠券
+│   ├── 7.3 住址距離排序、真實 Leaflet + OpenStreetMap 地圖（17 門市全區覆蓋）、固定高度列表與 17 張圖片
+│   └── 7.4 合規廣告防火牆、動態優惠碼前綴、通知去代碼、可用優先排序與 28 筆歸因優惠券
 └── 8.0 B2B 合作藥局後台、知識庫與合規 RAG 問答
     ├── 8.1 藥局優惠券核銷作業（API 409 防重／拒跨店）與轉換漏斗儀表板
-    ├── 8.2 藥局門市知識庫 CRUD 與非處方合規過濾
-    └── 8.3 Grounded-Only 即時藥局 RAG 問答（< 20ms）與醫療問題安全轉介
+    ├── 8.2 藥局門市知識庫 CRUD（46 筆）與非處方合規過濾
+    └── 8.3 Grounded-Only 精簡即時藥局 RAG 問答（< 20ms，上限 2 筆重點）與醫療問題單句安全轉介
 ```
 
 ---
@@ -70,7 +70,7 @@
 | WBS 編碼 | 工作包名稱 | 核心功能與交付物（Deliverables） | 對應程式碼模組 | 驗收基準（Acceptance Criteria） |
 | :--- | :--- | :--- | :--- | :--- |
 | **1.1** | 雙分支部署架構與可觀測性 | `main` 保留 Next.js Standalone（`output: 'standalone'` + `server.js`）供 Google AI Studio / Cloud Run；`cloudflare-deploy` 使用 `vinext` + `@cloudflare/vite-plugin` + `cf` 部署至 Cloudflare Workers，並啟用 Logs／Traces（`0.05`）／Issues 監控 | `next.config.ts`<br>`server.js`<br>`vite.config.ts`（deploy 分支）<br>`cloudflare.config.ts`（deploy 分支） | `main` 可穩定運行 `node server.js`；Cloudflare 線上版回傳 HTTP 200 且觀測設定生效 |
-| **1.2** | 高對比無障礙設計系統與高齡大字模式 | 符合 WCAG AA/AAA 對比暖色系、支援 360px 窄螢幕、放大字級與 ≥ 44px 觸控熱區切換（Elder Mode） | `app/layout.tsx`<br>`app/globals.css`<br>`components/ui/AccessiblePrimitives.tsx` | 切換高齡大字模式即時放大按鈕與字體，視覺對比清晰 |
+| **1.2** | 高對比無障礙設計系統、深色／明亮模式與高齡大字模式 | 符合 WCAG AA/AAA 對比暖色系與 `html.dark-mode` 暖炭深色主題（`localStorage` 記憶＋防閃白腳本＋地圖柔化濾鏡），家庭端／藥局端／設定頁／登入頁皆具切換按鈕；支援 360px 窄螢幕與 ≥ 44px 觸控熱區（Elder Mode） | `app/layout.tsx`<br>`app/globals.css`<br>`components/CareCompanionApp.tsx`<br>`components/CloudAuthGate.tsx`<br>`components/PharmacyPartnerPortal.tsx` | 明亮／深色與大字模式即時切換、重整保留偏好且視覺對比清晰 |
 | **1.3** | 四分頁深色導覽與捲動歸零 | 深色高對比底部 Tab Bar（`首頁`、`日常紀錄`、`家人動態`、`藥局與優惠`）；切換分頁與子頁籤自動捲動至頂端 | `components/BottomTabBar.tsx`<br>`components/CareCompanionApp.tsx` | 切換任一分頁皆由頂端顯示，無頁首裁切 |
 | **1.4** | 雙隔離 D1 資料庫與狀態同步 | Cloudflare Workers 版以 `care-companion-health-db`（`families`, `users`, `sessions`, `family_states`, `auth_audit_logs`）與 `care-companion-commerce-db`（`pharmacies`, `coupon_attributions`, `pharmacy_knowledge_docs`）實體隔離，並透過 JSON 內容比對防止重複寫入；`main` 維持 `localStorage`（`v14`） | `migrations/*.sql`<br>`migrations-health/*.sql`<br>`lib/health-db.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`lib/storage.ts` | 藥師存取家庭 API 回傳 `403`；未變更狀態不重複寫入 D1 |
 | **1.5** | 單一來源 PRD 下載端點 | 透過 Vite `?raw`（Next.js webpack `asset/source`）直接打包根目錄 `PRD.md`，相容無檔案系統的 Workers 環境 | `app/api/docs/prd/route.ts`<br>`types/raw.d.ts`<br>`next.config.ts` | `GET /api/docs/prd` 回傳 HTTP 200（`text/markdown; charset=utf-8`）且與 `PRD.md` 一致 |
@@ -89,17 +89,17 @@
 | **5.1** | 門診月曆與同日多診次切換器 | 門診月曆與同日多診橫向切換，選取態維持紅／黃／綠狀態色點原色 | `components/ClinicCareCalendar.tsx`<br>`components/VisitsTab.tsx` | 同日多診切換狀態圓點清晰可辨 |
 | **5.2** | 診前準備與跳過流程邏輯 | 5 題引導、行前清單、AI 生成提問（預設 `gemini-3.5-flash-lite`）與對話微調；支援 `preVisitSkipped=true` 跳過機制 | `components/VisitsTab.tsx`<br>`app/api/v1/visits/questions/generate/route.ts`<br>`app/api/v1/visits/questions/refine/route.ts` | 跳過診前準備進入看診當日不重複跳警告 |
 | **5.3** | 看診當日陪診工作區 | 顯示定稿提問勾選清單、過敏紅框警示、自述病史速查、現場陪診錄音與單據上傳 | `components/VisitsTab.tsx` | 陪診人於診間可單手勾選並即時錄音留存 |
-| **5.4** | 診後摘要 AI 轉換與回診日偵測 | 呼叫 `/api/v1/visits/summary/convert` 產出結構化摘要草稿，自動換算相對／絕對回診日並支援發布共享與建立下次回診 | `components/VisitsTab.tsx`<br>`app/api/v1/visits/summary/convert/route.ts` | 產出預設待覆核草稿，發布後同步家人動態 |
+| **5.4** | 記錄看診結果與分享（3 步驟引導介面） | `VisitsTab` 頂部新增 `1 錄音／輸入` → `2 確認重點` → `3 分享家人` 進度條；整合錄音、文字與 AI 整理按鈕於步驟 1；空白狀態精簡提示、完成後提供「`修改重點`」；步驟 3 動態切換分享引導文案 | `components/VisitsTab.tsx`<br>`app/api/v1/visits/summary/convert/route.ts` | 三步驟視覺引導清楚，產出待覆核草稿並發布同步家人動態 |
 | **5.5** | 門診新建（科別下拉＋自訂）與取消鎖定 | 新增看診提供 17 個常用科別下拉選單＋「其他（自行輸入）」欄位；「文字補充或醫師交代」採灰色範例 placeholder；進入 `COMPLETED` 或 `PUBLISHED` 後全面鎖定禁止取消 | `components/AddVisitScheduleModal.tsx`<br>`components/VisitsTab.tsx` | 可選常見科別或自訂輸入；已完成／發布診次不可取消 |
 | **6.1** | 家人動態與未讀徽章 | 記錄家庭協作事件（病史確認、看診提醒、摘要發布、領藥核銷、檔案串連等），支援篩選與已讀 | `components/FamilyActivityTab.tsx` | 每次異動即時寫入並更新未讀徽章數 |
 | **6.2** | 通知深層導航 | 點擊任一通知自動切換對應被照護者、分頁、特定診次與子頁籤 | `components/FamilyActivityTab.tsx`<br>`components/CareCompanionApp.tsx` | 點擊通知精準直達目標畫面 |
 | **7.1** | 藥局與優惠雙頁籤架構 | 頂部雙頁籤區分「鄰近健保藥局」與「已存優惠券」，全站領取優惠券統一收斂顯示 | `components/PrescriptionsTab.tsx`<br>`components/SavedVouchersTabView.tsx` | 領券後統一收存於「已存優惠券」 |
 | **7.2** | 健保慢箋計算、OCR 與樂觀鎖 | 提前 10 天健保期程自動計算；支援處方箋／藥袋多圖拍照 OCR；前端核銷採 `expectedVersion` 樂觀鎖防重複領藥 | `lib/nhi-calculator.ts`<br>`lib/prescription-ocr.ts`<br>`app/api/v1/prescriptions/ocr/route.ts`<br>`components/AddPrescriptionModal.tsx` | 併發核銷阻斷重複標記並保留原核銷人與時間 |
-| **7.3** | 真實 Leaflet 地圖、7 間合作藥局與圖片壓縮 | 整合 **Leaflet + OpenStreetMap** 真實地圖與 Haversine 距離，涵蓋台北市 7 間合作藥局；僅於選取藥局顯示標籤防重疊；「在 Google 地圖開啟導航」靠左避讓浮動按鈕；門市卡片補顯示營業時間與電話；圖片壓縮為 `900×672`（103–129 KB） | `components/RealPharmacyLeafletMap.tsx`<br>`components/SimulatedPharmacyMap.tsx`<br>`lib/calendar-utils.ts`<br>`migrations/0003_seed_more_pharmacies_and_coupons.sql` | 7 間藥局準確定位無重疊，無 API Key 依賴 |
-| **7.4** | 合規防火牆、優惠券去代碼通知與排序 | `/api/v1/ads/pharmacies` 攔截醫療隱私參數（HTTP `400`）；領券通知不顯示代碼；「已存優惠券」可用優先排序並顯示張數；`COMMERCE_DB` 共 15 筆歸因優惠券、林雅婷帳號預設 5 張（`CARE-DAAN-8821` 歸屬林雅婷） | `app/api/v1/ads/pharmacies/route.ts`<br>`components/PrescriptionsTab.tsx`<br>`components/SavedVouchersTabView.tsx`<br>`components/CouponCodeDisplay.tsx` | 夾帶病史參數即回傳 400；通知無代碼且可用券排最前 |
-| **8.1** | 合作藥局核銷與轉換統計後台 | 藥師輸入優惠碼或點擊立即核銷（成功自動清空輸入框防誤按，API 對重複／跨店核銷回傳 `HTTP 409 Conflict`），隱藏所有 `ph-*`／`05` 代號與測試範例框 | `components/PharmacyPartnerPortal.tsx`<br>`components/CouponCodeDisplay.tsx`<br>`app/api/v1/ads/conversions/redeem/route.ts` | 本店核銷更新 `REDEEMED`；跨店與重複核銷明確阻擋 |
-| **8.2** | 藥局知識庫管理（26 筆＋合規過濾） | `COMMERCE_DB` 預設 26 筆合規知識庫（涵蓋 7 間藥局與平台說明），支援 CRUD 並攔截處方藥推銷詞；介面隱藏 `KB-*` 內部編號 | `app/api/v1/pharmacy/knowledge/route.ts`<br>`lib/pharmacy-rag-db.ts`<br>`components/PharmacyPartnerPortal.tsx` | 合規條目即時入 D1；違規處方藥促銷遭阻擋 |
-| **8.3** | Grounded-Only 即時藥局問答 | 即時零幻覺知識庫檢索（`< 20ms`），引用來源隱藏內部 `docId` 編號，移除「測試非醫療攔截／測試合規邊界」字樣，保留醫療診斷／停藥問題安全轉介 | `components/PharmacyRagQaPanel.tsx`<br>`components/FloatingPharmacyHelper.tsx`<br>`app/api/v1/pharmacy/rag-qa/route.ts` | 回答必附乾淨標題出處；醫療問題觸發安全轉介 |
+| **7.3** | 真實 Leaflet 地圖、17 間合作藥局與 17 張圖片 | 整合 **Leaflet + OpenStreetMap** 真實地圖與 Haversine 距離，涵蓋**台北市全部 12 行政區共 17 間合作藥局**；僅於選取藥局顯示標籤防重疊；列表模式固定高度捲動（`max-h-[360px]`）；導航連結靠左避讓浮動按鈕；17 張獨立壓縮圖（`900×672`，`71.2–152.4 KB`） | `components/RealPharmacyLeafletMap.tsx`<br>`components/SimulatedPharmacyMap.tsx`<br>`lib/calendar-utils.ts`<br>`migrations/0003_seed_more_pharmacies_and_coupons.sql`<br>`migrations/0005_seed_ten_more_pharmacies.sql` | 17 間藥局準確定位、`17/17` 圖片 `HTTP 200`、無 API Key 依賴 |
+| **7.4** | 合規防火牆、動態優惠碼與可用優先排序 | `/api/v1/ads/pharmacies` 攔截醫療隱私參數（HTTP `400`）；依 `pharmacyId` 配發專屬優惠碼前綴；領券通知不顯示代碼；「已存優惠券」可用優先排序；`COMMERCE_DB` 共 **28 筆歸因優惠券**（`CARE-DAAN-8821` 歸屬林雅婷） | `app/api/v1/ads/pharmacies/route.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`components/PrescriptionsTab.tsx`<br>`components/SavedVouchersTabView.tsx` | 夾帶病史參數即回傳 400；通知無代碼且可用券排最前 |
+| **8.1** | 合作藥局核銷與轉換統計後台 | 藥師輸入優惠碼或點擊立即核銷（成功自動清空輸入框防誤按，API 對重複／跨店核銷回傳 `HTTP 409 Conflict`），補齊 17 家門市名稱對照，隱藏所有 `ph-*`／`05` 代號與測試範例框 | `components/PharmacyPartnerPortal.tsx`<br>`components/CouponCodeDisplay.tsx`<br>`app/api/v1/ads/conversions/redeem/route.ts` | 本店核銷更新 `REDEEMED`；跨店與重複核銷明確阻擋 |
+| **8.2** | 藥局知識庫管理（46 筆＋合規過濾） | `COMMERCE_DB` 預設 **46 筆合規知識庫**（涵蓋 17 間藥局與平台說明，`main` 亦同步擴充單機版），支援 CRUD 並攔截處方藥推銷詞；介面隱藏 `KB-*` 內部編號 | `app/api/v1/pharmacy/knowledge/route.ts`<br>`lib/pharmacy-rag-db.ts`<br>`components/PharmacyPartnerPortal.tsx` | 合規條目即時入 D1；違規處方藥促銷遭阻擋 |
+| **8.3** | Grounded-Only 精簡即時藥局問答 | 即時零幻覺知識庫檢索（`< 20ms`），每次最多回覆 **2 筆精簡重點**、保留完整電話不截斷、精簡來源小標籤與 2 顆短追問膠囊；醫療診斷／停藥問題改為單句安全轉介（移除重複警示框） | `components/PharmacyRagQaPanel.tsx`<br>`components/FloatingPharmacyHelper.tsx`<br>`app/api/v1/pharmacy/rag-qa/route.ts` | 回覆簡潔可掃讀、不截斷電話、醫療問題觸發轉介 |
 
 ---
 
@@ -228,8 +228,8 @@ sequenceDiagram
 | **R-02** | 身分認證與權限邊界 | `main` 預覽版為免登入角色切換；`cloudflare-deploy` 已啟用密碼登入閘門與 Server-Side 權限檢查 | **低（Cloudflare）／高（main）** | PBKDF2-SHA256 100,000 次、SHA-256 Session、HttpOnly+Secure+SameSite=Lax Cookie、CSRF 同源檢查、藥師存取家庭 API 回傳 `403` | 僅對 `cloudflare-deploy` 導入真實使用者；未來可擴充忘記密碼信箱驗證 |
 | **R-03** | AI 語音／摘要配額與波動 | Gemini API 免費層（Free Tier）具每分鐘／每日配額限制，偶發 `429`／`503`／`402` 或無金鑰狀態；且免費層政策可能將輸入用於模型改善 | **中** | 單一 `GEMINI_API_KEY` 優先走標準端點 `gemini-3.5-flash-lite`（備援 `gemini-4-hydrogen`、`gemini-2.5-flash` 與 `vertexai` 備援）、指數退避重試、15–25 秒逾時、OpenCC 繁中與醫療免責聲明 | 正式輸入真實照護資料前升級付費計費層級；建立長時陪診錄音切片與背景佇列；高風險藥名／劑量增加人工二次核對 |
 | **R-04** | 醫療法規與隱私合規（PDPA / 藥事法） | 合作藥局推薦若不慎滲入疾病診斷或處方藥品名，或知識庫出現處方藥促銷文案，將違反台灣法規 | **高** | `/api/v1/ads/pharmacies` 設參數白名單防火牆（`400`）；知識庫上架檢查違規詞；RAG 問答遇醫療諮詢強制轉介 | 增設稽核日誌（Audit Log）、敏感病史欄位級加密與定期法遵詞庫更新 |
-| **R-05** | 雙分支與部署設定漂移 | `cloudflare-deploy` 分支於 `package.json` 加上 `"type": "module"`，若誤併回 `main` 會導致 AI Studio 的 CommonJS `server.js` 啟動失敗；且獨立建置若忽略 `PRD.md` 會造成下載 404 | **中** | 明確分離 `main`（AI Studio / Standalone）與 `cloudflare-deploy`（vinext Workers）並於 `README.md` 載明禁止反向合併；`/api/docs/prd` 已改用 `?raw` / `asset/source` 打包 | 未來固定維持 `main → cloudflare-deploy` 單向合併，並於部署前執行端點煙霧測試 |
-| **R-06** | 高齡操作誤觸、地圖擁擠與圖片體積 | 手機小螢幕操作地圖標籤易重疊，且無 Cloudflare Images 綁定時原圖過大影響載入速度 | **中** | 已實作 `computeDisplayPinLayouts()` 交錯地圖標籤與縮放鈕留白、門市圖片壓縮至 `103–129 KB`（減量 87%）、高齡大字模式與診後鎖定防誤刪 | 後續可加入語音播報（TTS）、視需求啟用 Cloudflare Images，並納入 360px 窄螢幕自動化 E2E 視覺回歸測試 |
+| **R-05** | 雙分支與部署設定漂移 | `cloudflare-deploy` 分支於 `package.json` 加上 `"type": "module"` 並含 D1／登入閘門檔案，若誤併回 `main` 會導致 AI Studio 預覽啟動失敗；且獨立建置若忽略 `PRD.md` 會造成下載 404 | **中** | 明確分離 `main`（AI Studio / Standalone）與 `cloudflare-deploy`（vinext Workers），僅以單檔同步共用 UI／資料／文件並排除 Cloudflare 專用檔；`/api/docs/prd` 已改用 `?raw` / `asset/source` 打包 | 每次同步後執行 `git grep` 洩漏檢查、`tsc --noEmit` 與 `node --check server.js` 驗證 |
+| **R-06** | 高齡操作誤觸、地圖擁擠與圖片體積 | 多家藥局於手機小螢幕易標籤重疊，且無 Cloudflare Images 綁定時原圖過大影響載入速度；部分圖片若逢生成配額限制須改採合法替代圖源 | **中** | Leaflet 地圖僅於「選取中」藥局顯示標籤、列表模式設 `max-h-[360px]` 捲動、17 張門市圖全壓縮至 `71.2–152.4 KB`（其中 1 張採 Unsplash 免費授權實拍圖）、高齡大字／深色模式與診後鎖定防誤刪 | 後續可加入語音播報（TTS）、視需求將 Unsplash 圖替換為無品牌圖，並評估啟用 Cloudflare Images 與 360px E2E 回歸測試 |
 
 ---
 
