@@ -9,7 +9,7 @@
 | 欄位 | 內容 |
 | :--- | :--- |
 | **產品名稱** | 好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務） |
-| **文件版本** | v2.0（全面 UI/UX 健檢修復與細節打磨：修復 11 項嚴重＋12 項中等＋全部輕微項目，涵蓋 360px 頂部列與月曆防裁切、深色模式對比與 QR 白底豁免、`fetchWithTimeout` 逾時防護、語音錯誤拆分、`DEFERRED` 補登閉環、浮動 Toast／雲端重試列、雙代碼命名統一、表單 `htmlFor`/`id`、密碼切換、行內中文驗證與焦點鎖定） |
+| **文件版本** | v2.1（藥局 RAG 問答零截斷溫馨 AI 助理改版＋全面壓力測試與併發韌性加固：修復全部高／中／低風險項目，含離線佇列指數退避與 IndexedDB、Gemini `≤ 3` 呼叫上限與 `429/503/400/504` 正確映射、PBKDF2 前置驗證與限流、原子 `PATCH` 領藥與 `409` ID 三方合併、D1 唯一索引 `0008`、共用圖片壓縮、劑量正規式修正與純讀取藥局 30s 快取） |
 | **更新日期** | 2026-12-26 |
 | **產品型態** | 行動優先雙入口 Web 應用（家庭照護端 Consumer Portal ＋ 合作藥局端 B2B Partner Portal） |
 | **線上展示網址** | https://care-companion-tool.wangyuxiu233.workers.dev/ |
@@ -115,7 +115,7 @@
 - **FR-01.1 無障礙設計與高齡大字模式**：全站採用高對比暖色系（WCAG AA/AAA），維持「活力暖陽橘（`#E07A38`）× 晴朗薄荷青（`#2A9D8F`）」配色，統一主要卡片 `rounded-2xl`／按鈕輸入框 `rounded-xl`／柔和 `shadow-sm` 陰影、日期與數值 `tabular-nums` 對齊、`active:scale-[0.98]` 點擊回饋與平滑 Sheet 遮罩；`AccessibleBottomSheet` 內建焦點鎖定（Focus Trap）與返回焦點；全站表單具備 `htmlFor`/`id`、中文行內驗證與核取方塊 ≥ 44px 熱區；支援 360px 窄螢幕（頂部列 `< sm` 收納次要圖示避免大字模式裁切、月曆當日圓底標示防圖示溢出）與一鍵「高齡大字模式（Elder Mode）」。
 - **FR-01.2 深色／明亮模式（Dark / Bright Mode）**：提供 `html.dark-mode` 暖炭深色主題（涵蓋底色、卡片、透明度色階、舊色票、文字、邊框、焦點外框偏移、進度條軌道、底部導覽列與 Leaflet 地圖柔化濾鏡），並以 `.qr-light-surface` 豁免 QR／條碼白底以利掃描槍讀取；內建防閃白啟動腳本並將偏好記憶於裝置 `localStorage`（`carecompanion_theme_mode`）；於家庭端頂部列（桌面版）、設定頁「`外觀模式（深色／明亮）`」、合作藥局端頂部列與登入頁右上角皆可一鍵切換。
 - **FR-01.3 四分頁導覽與捲動歸零**：底部四分頁（`首頁`、`日常紀錄`、`家人動態`、`藥局與優惠`）固定顯示；切換主分頁或子頁籤時自動捲動至頁面頂端，避免長頁面裁切頁首。
-- **FR-01.4 雙隔離 D1 雲端持久化與離線佇列**：Cloudflare Workers 版採用實體隔離之雙 D1 資料庫：`care-companion-health-db`（家庭帳號、Session、加密密碼與 `family_states` 樂觀鎖雲端同步，具 `isValidFamilyStateShape` 結構驗證與 UTF-8 900 KB 上限 `413` 防護，並已預置 `2027/01/06` Demo 期間之就診／慢箋／觀察／通知資料）與 `care-companion-commerce-db`（**17 間合作藥局、28+ 筆優惠券歸因、78 筆合規知識庫**，服務代碼已統一為 `FAMILY_CHILD_FRIENDLY`）；`main` AI Studio 單機預覽版同步收錄 17 家藥局、9 大非處方用品分類與 `localStorage`（`v14`）型別防呆持久化。
+- **FR-01.4 雙隔離 D1 雲端持久化與離線佇列**：Cloudflare Workers 版採用實體隔離之雙 D1 資料庫：`care-companion-health-db`（家庭帳號、Session、加密密碼與 `family_states` 樂觀鎖雲端同步，具 `isValidFamilyStateShape` 欄位 ID 驗證、UTF-8 900 KB 上限 `413` 防護、原子領藥 `PATCH` 端點與過期 Session 自動清理）與 `care-companion-commerce-db`（**17 間合作藥局、28+ 筆優惠券歸因、78 筆合規知識庫**，已套用 `0008_unique_active_coupon_index.sql` 部分唯一索引與狀態索引，查詢具 30 秒 TTL 快取）；大型離線音檔與雲端版離線佇列持久化於 IndexedDB（`lib/offline-audio-db.ts`，依 `ownerUserId` 隔離並採指數退避停止重送）；`main` AI Studio 單機預覽版之 `localStorage`（`v14`）寫入採 300ms debounce、字串快取並於 `QuotaExceededError` 主動警示。
 - **FR-01.5 正式版介面去開發註記與全站錯誤回饋規範**：全面移除測試模擬開關、情境驗收步驟、測試範例帶入按鈕、技術術語（D1／RAG／PBKDF2／API／去識別化／WebP）與所有後台 ID 顯示；全站 Toast 固定浮於底部導覽列上方（區分 `mist`／`apricot`／`rose`），雲端儲存失敗顯示重試提示列；跨元件 API 呼叫統一使用 `lib/fetch-utils.ts`（`fetchWithTimeout` 18–30 秒逾時與 `parseJsonSafe`）。
 - **FR-01.6 前端效能最佳化與 Clean Code 規範**：B2B 合作藥局端 `PharmacyPartnerPortal` 與 `RealPharmacyLeafletMap`（含 Leaflet 主體與樣式）須以 `React.lazy` + `<Suspense>` 動態載入（搭配等高骨架屏避免版面跳動）；首頁月曆／慢箋日期查詢與藥局領券對照採 `useMemo` + `Map` $O(1)$ 索引，避免重複掃描陣列；雲端狀態自動儲存之 `JSON.stringify` 比對須置於 `600ms` debounce 回呼內執行；跨元件重複邏輯（距離格式 `formatDistanceLabel`、慢箋日期索引 `indexRefillEventsByDate`、刪除看診與引用清理 `removeVisitAndCleanReferences`）抽離至 `lib/` 純函式並具單元測試覆蓋。
 
@@ -149,14 +149,14 @@
 
 ### FR-07：慢箋 OCR、鄰近健保藥局與角色專屬優惠券 `[WBS 7.1–7.4]`
 - **FR-07.1 雙頁籤架構**：「鄰近健保藥局」、「已存優惠券」，全站領取之優惠券統一收斂至「已存優惠券」；慢箋排程與核銷整合於首頁「當期慢箋領藥」與「拍照建慢箋」。
-- **FR-07.2 健保期程計算、OCR 與防重複領藥**：支援處方箋／藥袋照片 OCR 建檔與健保提前 10 天期程自動推算；領藥核銷採 `expectedVersion` 樂觀鎖防併發重複領藥。
+- **FR-07.2 健保期程計算、OCR 與原子防重複領藥**：支援處方箋／藥袋多圖拍照 OCR 建檔（共用 `lib/image-compress.ts` 限制 `≤ 5 MB` 並於 `finally` 釋放 Blob URL／canvas、後端限制總容量 `≤ 12 MB`）與健保提前 10 天期程自動推算（防護空／無效日期避免 `NaN-NaN-NaN`）；領藥核銷結合前端 `prescriptionsRef`＋`fulfillingRefillKeysRef` 同步鎖、後端原子 `PATCH /api/v1/family/state`（`FULFILL_REFILL`）與 `409` ID 三方合併（`lib/family-merge.ts`），徹底防止併發重複領藥與覆蓋他人紀錄。
 - **FR-07.3 住址距離排序、真實互動地圖與 17 家合作藥局**：採用 **Leaflet + OpenStreetMap** 真實街道地圖（免 API Key），涵蓋**台北市全部 12 行政區共 17 間合作藥局**與 WGS84 座標；採 Haversine 計算真實步行距離，僅於「選取中」藥局顯示完整名稱與距離標籤避免重疊；列表模式設固定高度捲動（`max-h-[360px]`）；「在 Google 地圖開啟導航」置於地址下方靠左避讓懸浮小幫手按鈕；門市卡片直接呈現營業時間、電話與 17 張獨立壓縮照片（`900×672`，`71.2–152.4 KB`）。
-- **FR-07.4 合規防火牆、動態優惠碼、一鍵領取與可用優先排序**：每角色於每間藥局限領 1 張並依 `ownerUserId` 隔離，各藥局依 `pharmacyId` 配發專屬代碼前綴（如 `DAAN`、`RENA`、`SSMS`、`BTSP`）；於「鄰近健保藥局」提供「**`一鍵領取全部`**」橫條（略過已領取門市、每批 4 筆呼叫 API、透過 `onCouponsClaimedBatch` 單次更新家庭狀態與寫入 D1、回報部分失敗張數，全領完後切換「前往查看 →」）；領取與重複領取通知**不顯示優惠代碼**；「已存優惠券」自動將 `可用` 排前、`已使用` 排後並統計張數（QR Code／條碼與序號僅於券面出示供掃描核銷）。
+- **FR-07.4 合規防火牆、動態優惠碼與批次一鍵領取**：每角色於每間藥局限領 1 張（D1 `uq_coupon_owner_pharmacy_active` 部分唯一索引冪等防護）並依 `ownerUserId` 隔離，各藥局依 `pharmacyId` 配發專屬代碼前綴；於「鄰近健保藥局」提供「**`一鍵領取全部`**」（改用單一 Batch API `POST /api/v1/ads/attributions` `{ pharmacyIds }` 取代多波併發寫入、自動略過已領取門市，全領完後切換「前往查看 →」）；領取與重複領取通知**不顯示優惠代碼**；「已存優惠券」自動將 `可用` 排前、`已使用` 排後並統計張數（QR Code／條碼與序號僅於券面出示供掃描核銷）。
 
 ### FR-08：B2B 合作藥局後台、知識庫與 RAG 問答 `[WBS 8.1–8.3]`
 - **FR-08.1 優惠券核銷與漏斗統計**：支援輸入優惠碼或點擊立即核銷（成功後自動清空輸入框防誤按，重複／跨店核銷回傳 `HTTP 409 Conflict`），即時展示曝光、領券、核銷與轉換率指標。
 - **FR-08.2 門市知識庫合規管理（9 大非處方用品分類＋78 筆問答）**：支援藥師新增／檢視／刪除門市資訊（隱藏 `docId` 內部編號，刪除具二次確認與 `!res.ok` 錯誤提示）；新增「非處方用品族群分類」共用常數擴充為 **9 項**（長者居家照護與輔具、婦幼親子日常照護、居家健康量測用品、外傷照護與家庭急救、復健護具與行動輔助、日常營養保健與補充品、口腔清潔與個人衛生、肌膚修護與舒緩護理、其他非處方日常照護用品）並於 API 層白名單驗證；上架時經 NFKC 正規化雙向攔截處方藥促銷違規詞。
-- **FR-08.3 Grounded-Only 藥局精簡即時問答**：僅依據已上架之知識庫文件作答，每次回覆最多 **2 筆精簡重點**、保留完整電話不截斷，引用來源改以精簡小標籤顯示（隱藏 `KB-*`／`docId` 編號），追問建議縮減為 2 顆短膠囊；遇疾病診斷或處方調藥提問僅以 1 句簡短提示安全轉介（移除重複警示框），常見問題按鈕無開發測試字樣。
+- **FR-08.3 Grounded-Only 溫馨簡短無截斷 AI 問答**：嚴格依據 `<context>` 已上架知識庫呼叫 Gemini 作答（強化 `WELCOME100`、`HEALTH250`、`REST90`、`ENERGY150`、`FREESHIP` 精準命中 `+20` 加權），透過 `components/FormattedRagMessage.tsx` 安全渲染 `**粗體**`、行內優惠碼、項目符號（`•`）與精簡 Markdown 比較表格；**絕不半句截斷**（3–6 行溫馨俐落回覆，AI 不可用時提供完整無截斷降級回覆）；強制遵守零幻覺、合規用語、急症優先勸導儘速就醫／119、醫材護具／指示藥排除優惠碼與混合購物車門檻試算、單一優惠碼推薦與藥師用藥間隔／過敏原／護具提醒。
 
 ---
 
@@ -169,8 +169,8 @@
 | **診前提問生成與微調** | `POST /api/v1/visits/questions/generate`<br>`POST /api/v1/visits/questions/refine` | 整合日常紀錄、病史過敏、5 題引導與族群別生成與對話微調提問 | 預設 `gemini-3.5-flash-lite` → 備援 `gemini-4-hydrogen` / `gemini-2.5-flash`；附免責聲明 |
 | **診後摘要與回診日偵測** | `POST /api/v1/visits/summary/convert` | 陪診錄音／文字／單據轉三段式結構化摘要，換算相對時間為西曆回診日 | 產出預設為 `DRAFT_PENDING_REVIEW` 草稿，須經人工覆核確認始發布共享 |
 | **慢箋處方 OCR** | `POST /api/v1/prescriptions/ocr` | 解析處方箋／藥袋照片之醫院、開立日、給藥天數與可領次數 | 解析結果帶入表單供家屬確認修正後建檔 |
-| **藥局 Grounded-Only RAG** | `POST /api/v1/pharmacy/rag-qa` | 回答合作藥局門市資訊、領藥規則與系統操作 | 即時零幻覺知識庫檢索引擎（`< 20ms`，不呼叫 LLM）；上限 2 筆精簡重點＋完整電話＋精簡來源標籤＋2 顆短追問；醫療問題單句安全轉介 |
-| **伺服器端金鑰管理與降級** | `lib/gemini.ts` | 僅由伺服器端環境變數／Cloudflare Workers Secret 讀取單一 `GEMINI_API_KEY` | `AQ.` 金鑰優先走標準 Gemini API（`vertexai: false`），保留 `vertexai: true` 作為備援，並具 2 分鐘驗證失敗冷卻降級機制 |
+| **藥局 Grounded-Only AI 問答** | `POST /api/v1/pharmacy/rag-qa` | 回答門市商品、優惠碼試算、慢箋規則與日常保養 | 嚴格依據 `<context>` 作答（18 秒逾時，AI 不可用時完整無截斷降級）；急症優先勸導就醫／119、醫療調藥轉介、醫材護具／指示藥排除折扣、零幻覺不編造價格；前端無 XSS 安全渲染表格 |
+| **伺服器端金鑰管理與降級** | `lib/gemini.ts` | 僅由伺服器端環境變數／Cloudflare Workers Secret 讀取單一 `GEMINI_API_KEY` | 整體 deadline 預算與 `maxTotalCalls ≤ 3`；`429/402` 快速失敗、移除 `INVALID_ARGUMENT` 重試；共用 `classifyGeminiErrorStatus` 統一輸出 `429`（附 `Retry-After`）／`503`／`400`／`504` |
 | **PRD 文件下載端點** | `GET /api/docs/prd` | 提供根目錄 `PRD.md` 單一來源下載 | 透過 Vite `?raw`（Next.js webpack `asset/source`）打包進執行檔，相容 Cloudflare Workers |
 
 ---
@@ -189,9 +189,9 @@
 | 類別 | 需求說明 |
 | :--- | :--- |
 | **可用性與行動體驗** | 支援 360px 窄螢幕手機；模擬地圖避開標籤重疊與縮放鈕遮蔽；長名稱按鈕自動換行；高齡大字模式（WCAG AA/AAA） |
-| **效能與媒體最佳化** | `React.lazy` 動態拆分 `PharmacyPartnerPortal`（`30.55 kB` / gzip `9.42 kB`）、`RealPharmacyLeafletMap`（`6.75 kB` / gzip `2.72 kB` + CSS `10.30 kB`）與 `leaflet-src`（`148.16 kB` / gzip `43.01 kB`），首次載入減少 `185.46 kB` JS（gzip `55.15 kB`）與 `10.30 kB` CSS；主容器 `CareCompanionApp` 為 client `566.08 kB` / SSR `561.22 kB`；17 張藥局門市情境圖片全數壓縮為 `900×672` JPEG（`71.2–152.4 KB`，較原圖大幅縮減載入體積；其中 1 張採 Unsplash 免費授權實拍圖）；RAG 問答回應 `< 20ms`；AI 文字端點改用 `gemini-3.5-flash-lite`（實測約 2.4 秒） |
-| **一致性與併發防護** | 慢箋領藥採前端狀態層 `expectedVersion` 樂觀鎖防重複標記；藥局優惠券核銷 API 內建 `HTTP 409 Conflict` 防重複／跨店核銷；優惠碼依 `ownerUserId` 隔離 |
-| **離線韌性** | 支援離線狀態暫存紀錄至離線佇列，網路恢復後一鍵回補同步 |
+| **效能與媒體最佳化** | `React.lazy` 動態拆分 `PharmacyPartnerPortal`、`RealPharmacyLeafletMap` 與 `leaflet-src`（減少 `185.46 kB` JS / gzip `55.15 kB`）；`GET /api/v1/ads/pharmacies` 移除每次 17 筆 D1 寫入改為純讀取 + 30s TTL 快取（實測 12 併發 P95 由 `1,111 ms` 降至 **`913 ms`**）；`pharmacy-rag-db.ts` 同步加 30s 快取；17 張藥局圖片全壓縮為 `71.2–152.4 KB`；`DailyRecordsTimelineView` 與 `FamilyActivityTab` 採每頁 20 筆分頁、`Intl.DateTimeFormat` 模組快取；共用 `lib/image-compress.ts` 嚴控 `≤ 5 MB` 並即時回收 Blob URL／Canvas。 |
+| **一致性、併發與限流防護** | 慢箋核銷採同步 Mutex＋後端原子 `PATCH`＋`409` ID 三方合併（`lib/family-merge.ts`）；優惠券領取採 D1 部分唯一索引 `uq_coupon_owner_pharmacy_active`＋批次 API，核銷採 `unixepoch()`＋`db.batch` `COUNT(*)`；全站 API 具 `checkRateLimit`（Isolate 層滑動視窗）、前置串流 `readBodyTextWithLimit`（`413`）與 `sanitizeTrimmedText`；PBKDF2 驗證後置防 CPU 濫用。 |
+| **離線韌性** | 支援離線暫存至 IndexedDB（雲端／單機皆可跨重整保存，依 `ownerUserId` 隔離），具 `syncingQueueRef` 互斥鎖與指數退避（遇 `400/413/422` 停止重送），`PRE_VISIT_CONFIRM` 明確套用。 |
 | **可靠性與可觀測性** | Gemini API 具重試、多模型降級、端點備援與冷卻機制；Cloudflare Workers 啟用 Logs、Traces（取樣率 `0.05`）與 Issues 監控 |
 | **雙分支部署架構** | `main`：Next.js Standalone（`server.js`），支援 **Google AI Studio** 雙向同步與 Cloud Run／Node 部署。<br>`cloudflare-deploy`：透過 `vinext` ＋ `@cloudflare/vite-plugin` ＋ `cf` 部署至 **Cloudflare Workers**（`care-companion-tool.wangyuxiu233.workers.dev`）。兩分支獨立維護，禁止將 `cloudflare-deploy` 反向併回 `main`。 |
 
@@ -216,5 +216,5 @@
 | 階段 | 對應風險 | 關鍵演進項目 |
 | :--- | :---: | :--- |
 | **Phase 2（已完成｜Cloudflare 分支）** | `R-01`, `R-02` | 已上線雙實體隔離 Cloudflare D1（`care-companion-health-db` 與 `care-companion-commerce-db`）、PBKDF2-SHA256 密碼登入閘門、HttpOnly Session、藥師隔離 `403` 防護、跨裝置樂觀鎖雲端同步與真實 OpenStreetMap/Leaflet 地圖 |
-| **Phase 3（長時錄音、額度與法遵稽核）** | `R-03`, `R-04` | 正式環境升級 Gemini 計費層級避免 Free Tier 限流並保障隱私條款；導入長時陪診音訊切片與背景轉寫佇列、高風險藥名／劑量二次核對與敏感病史欄位級加密 |
+| **Phase 3（長時錄音、額度與邊緣限流）** | `R-03`, `R-04` | 已完成壓測高／中／低風險加固（Gemini `≤ 3` 呼叫上限、`classifyGeminiErrorStatus`、Isolate 層限流、D1 `0008` 唯一索引與原子 `PATCH` 領藥）；建議後續升級 Gemini 計費層級並於 Cloudflare WAF 增設跨節點 Rate Limiting Rule，再評估長時陪診音訊切片與敏感病史欄位級加密 |
 | **Phase 4（高齡輔助、影像與自動化測試）** | `R-05`, `R-06` | 新增語音播報（TTS）輔助長輩閱讀摘要、評估啟用 Cloudflare Images 即時縮圖，並於 CI/CD 納入 360px 窄螢幕 E2E 視覺回歸驗證 |
