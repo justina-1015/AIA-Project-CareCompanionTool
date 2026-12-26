@@ -1,6 +1,12 @@
-# 好家在 CareCompanion
+<p align="center">
+  <img src="./public/app-icon.png" alt="好家在 CareCompanion Icon" width="96" height="96" />
+</p>
 
-> **全齡家庭陪診與用藥領藥協作服務 — 讓輪班陪診不漏接、慢箋領藥不撲空。**
+<h1 align="center">好家在 CareCompanion</h1>
+
+<p align="center">
+  <strong>全齡家庭陪診與用藥領藥協作服務 — 讓輪班陪診不漏接、慢箋領藥不撲空。</strong>
+</p>
 
 打造台灣跨代家庭的「**日常觀察 → 診前提問 → 紀錄看診結果 → 一鍵分享家屬 → 慢箋領藥提醒**」一站式協作平台，並透過嚴格的零病史隱私防火牆，合規串聯社區健保藥局 B2B2C 服務。
 
