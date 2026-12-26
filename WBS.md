@@ -1,6 +1,6 @@
 # 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
-- **文件版本**：v1.5（新增一鍵領取全部優惠券、修復行事曆同步、通過 38 項單元測試與 13 項線上 API 稽核）
+- **文件版本**：v1.6（完成 React 效能與 Clean Code 優化：程式碼分割、$O(1)$ 索引快取、純函式抽離與 40 項單元測試全數通過）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
 - **技術棧**：Next.js 15（App Router / Standalone）、React 19、TypeScript 5.9、Tailwind CSS v4、Motion、Leaflet + OpenStreetMap、`@google/genai`（預設 `gemini-3.5-flash-lite`）、`opencc-js`、Lucide Icons、`qrcode.react`；Cloudflare Workers 分支採用 `vinext`、`@vinext/cloudflare`、`@cloudflare/vite-plugin`、`cf` 與雙隔離 **Cloudflare D1** 資料庫
 - **盤點日期**：2026-12-26
@@ -27,7 +27,8 @@
 │   ├── 1.2 全站暖色無障礙設計系統、深色／明亮模式（Dark / Bright Mode）與高齡大字模式（Elder Mode）
 │   ├── 1.3 四分頁深色底部導覽列、分組設定選單與捲動歸零控制
 │   ├── 1.4 雙隔離 Cloudflare D1 持久化（health-db / commerce-db）、防重複寫入與離線佇列
-│   └── 1.5 單一來源 PRD 下載端點（?raw / asset/source 打包相容 Workers）
+│   ├── 1.5 單一來源 PRD 下載端點（?raw / asset/source 打包相容 Workers）
+│   └── 1.6 前端效能最佳化與 Clean Code 重構（React.lazy 拆分、useMemo / Map 索引、純函式抽離）
 ├── 2.0 身分認證、權限治理與被照護者檔案管理
 │   ├── 2.1 五類角色 RBAC、密碼登入閘門（CloudAuthGate）與 5 組 D1 雲端帳號
 │   ├── 2.2 雙邀請碼區分（家庭群組邀請碼／家人共用檔案碼）與 AI Studio 單機切換器
@@ -74,6 +75,7 @@
 | **1.3** | 四分頁深色導覽與捲動歸零 | 深色高對比底部 Tab Bar（`首頁`、`日常紀錄`、`家人動態`、`藥局與優惠`）；切換分頁與子頁籤自動捲動至頂端 | `components/BottomTabBar.tsx`<br>`components/CareCompanionApp.tsx` | 切換任一分頁皆由頂端顯示，無頁首裁切 |
 | **1.4** | 雙隔離 D1 資料庫與狀態同步 | Cloudflare Workers 版以 `care-companion-health-db`（`families`, `users`, `sessions`, `family_states`, `auth_audit_logs`）與 `care-companion-commerce-db`（`pharmacies`, `coupon_attributions`, `pharmacy_knowledge_docs`）實體隔離，並透過 JSON 內容比對防止重複寫入；`main` 維持 `localStorage`（`v14`） | `migrations/*.sql`<br>`migrations-health/*.sql`<br>`lib/health-db.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`lib/storage.ts` | 藥師存取家庭 API 回傳 `403`；未變更狀態不重複寫入 D1 |
 | **1.5** | 單一來源 PRD 下載端點 | 透過 Vite `?raw`（Next.js webpack `asset/source`）直接打包根目錄 `PRD.md`，相容無檔案系統的 Workers 環境 | `app/api/docs/prd/route.ts`<br>`types/raw.d.ts`<br>`next.config.ts` | `GET /api/docs/prd` 回傳 HTTP 200（`text/markdown; charset=utf-8`）且與 `PRD.md` 一致 |
+| **1.6** | 前端效能最佳化與 Clean Code 重構 | 以 `React.lazy` + `<Suspense>` 拆分 `PharmacyPartnerPortal`（`30.55 kB`）與 `RealPharmacyLeafletMap` + `leaflet-src`（`6.75 kB` + `148.16 kB` + CSS `10.30 kB`），首次載入減少 `185.46 kB` JS（gzip `55.15 kB`）；`HomeHubTab` / `PrescriptionsTab` / `SimulatedPharmacyMap` 導入 `useMemo` 與 `Map` $O(1)$ 索引並共用預排序陣列；雲端存檔 `JSON.stringify` 移入 `600ms` debounce 回呼；抽離 `formatDistanceLabel`、`indexRefillEventsByDate`、`removeVisitAndCleanReferences` 純函式 | `lib/calendar-utils.ts`<br>`lib/home-utils.ts`<br>`lib/home-utils.test.ts`<br>`components/CareCompanionApp.tsx`<br>`components/HomeHubTab.tsx`<br>`components/PrescriptionsTab.tsx`<br>`components/SimulatedPharmacyMap.tsx`<br>`components/RealPharmacyLeafletMap.tsx` | 建置 manifest 驗證動態拆分生效；`main` 40/40 單元測試通過、0 TS 錯誤；Workers 部署成功 |
 | **2.1** | 密碼登入閘門與 5 組 D1 帳號 | `CloudAuthGate` 攔截未登入存取；PBKDF2-SHA256（100,000 次）雜湊密碼＋HttpOnly Cookie Session；已預置 4 位林家成員（共用 `fam-lin-001`）與 1 位合作藥師（`PHARMACY_PARTNER` 綁定 `ph-daan-01`）；切換帳號一律須登出並重輸密碼 | `components/CloudAuthGate.tsx`<br>`components/CloudAccountSheet.tsx`<br>`lib/health-auth.ts`<br>`app/api/v1/auth/*/route.ts`<br>`app/api/v1/family/state/route.ts` | 未登入與錯誤密碼回傳 `401`；5 組帳號登入全數通過且藥師遭 `403` 隔離 |
 | **2.2** | 雙邀請碼區分與分組設定 | 區分「家庭群組邀請碼」（`FAM-...`）與「家人共用檔案碼」（`HJZ-...`）；設定彈窗分組為「顯示設定／家人檔案管理／帳號」並統一命名；`main` 保留 AI Studio 單機切換器 | `components/CloudAccountSheet.tsx`<br>`components/CareeManagementSheet.tsx`<br>`components/CareCompanionApp.tsx` | 兩組邀請碼說明清晰；無免密碼切換漏洞（Cloudflare 版） |
 | **2.3** | 三類被照護者建檔與串連核准 | 支援「我自己（本人）」、「成年家人」、「未成年兒童」；重複本人防呆；`careeLinkCode` 或同名同生年觸發串連核准與法定代理人同意 | `components/AddOrLinkCareeSheet.tsx`<br>`components/CareeManagementSheet.tsx` | 每位使用者限建 1 筆本人檔案；未成年強制法定代理人同意 |
@@ -238,7 +240,7 @@ sequenceDiagram
 | 測試檔案 | 涵蓋範圍 |
 | :--- | :--- |
 | `lib/gemini-stt.test.ts` | STT 模型設定、15 秒逾時保護、`[NO_SPEECH]` 防幻覺、MIME 標準化、簡轉繁、`AQ.` 金鑰優先標準端點與錯誤分類 |
-| `lib/home-utils.test.ts` | 首頁排程計算與狀態輔助函式 |
-| `lib/period-summary.test.ts` | 未看診期間狀態整理資料標準化與邊界處理（已改用相對今日動態日期，`38/38` 單元測試全數通過） |
+| `lib/home-utils.test.ts` | 首頁排程計算、距離格式 `formatDistanceLabel`、慢箋日期索引 `indexRefillEventsByDate` 與刪除看診引用清理 `removeVisitAndCleanReferences` |
+| `lib/period-summary.test.ts` | 未看診期間狀態整理資料標準化與邊界處理（已改用相對今日動態日期，`40/40` 單元測試全數通過） |
 | `lib/prescription-ocr.test.ts` | 慢箋／藥袋 OCR 多圖輸入解析與欄位正規化 |
 | `lib/seed-data.test.ts` | 測試種子資料完整性、`v14` 快取鍵升級與舊版 `v13` 汰換驗證 |
