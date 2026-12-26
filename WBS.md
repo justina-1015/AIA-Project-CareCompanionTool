@@ -1,4 +1,4 @@
-# 好家在 CareCompanion｜系統現況回推 WBS 工作分解結構與架構規格書
+# 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
 - **文件版本**：v1.1（依據現行程式碼庫 `carecompanion_app_state_v14` 與 `PRD.md` v1.2 同步更新）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
