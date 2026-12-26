@@ -1,6 +1,6 @@
 # 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
-- **文件版本**：v1.9（全面 UI/UX 健檢修復與細節打磨：工作包 **1.8** 涵蓋 11 項嚴重＋12 項中等＋全部輕微項目、共用 `lib/fetch-utils.ts`、深色模式完整覆寫與焦點鎖定）
+- **文件版本**：v2.0（藥局 RAG 問答零截斷溫馨 AI 助理改版＋全面壓力測試與併發韌性加固：新增工作包 **1.9** 涵蓋全部高／中／低風險修復與 `0008` D1 唯一索引）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
 - **技術棧**：Next.js 15（App Router / Standalone）、React 19、TypeScript 5.9、Tailwind CSS v4、Motion、Leaflet + OpenStreetMap、`@google/genai`（預設 `gemini-3.5-flash-lite`）、`opencc-js`、Lucide Icons、`qrcode.react`；Cloudflare Workers 分支採用 `vinext`、`@vinext/cloudflare`、`@cloudflare/vite-plugin`、`cf` 與雙隔離 **Cloudflare D1** 資料庫
 - **盤點日期**：2026-12-26
@@ -30,7 +30,8 @@
 │   ├── 1.5 單一來源 PRD 下載端點（?raw / asset/source 打包相容 Workers）
 │   ├── 1.6 前端效能最佳化與 Clean Code 重構（React.lazy 拆分、useMemo / Map 索引、純函式抽離）
 │   ├── 1.7 全面全端 QA 稽核與資安強化（API Auth/CSRF、容量上限、型別/ESLint 歸零、深色對比與資源回收）
-│   └── 1.8 全面 UI/UX 健檢修復與無障礙細節打磨（11 嚴重＋12 中等＋全部輕微項目、逾時防護、焦點鎖定）
+│   ├── 1.8 全面 UI/UX 健檢修復與無障礙細節打磨（11 嚴重＋12 中等＋全部輕微項目、逾時防護、焦點鎖定）
+│   └── 1.9 壓力測試與併發韌性加固（離線退避／IndexedDB、Gemini 呼叫上限、限流、原子核銷、Mutex 與快取）
 ├── 2.0 身分認證、權限治理與被照護者檔案管理
 │   ├── 2.1 五類角色 RBAC、密碼登入閘門（CloudAuthGate）與 5 組 D1 雲端帳號
 │   ├── 2.2 雙邀請碼區分（家庭群組邀請碼／家人共用檔案碼）與 AI Studio 單機切換器
@@ -61,9 +62,9 @@
 │   ├── 7.3 住址距離排序、真實 Leaflet + OpenStreetMap 地圖（17 門市全區覆蓋）、固定高度列表與 17 張圖片
 │   └── 7.4 合規廣告防火牆、動態優惠碼前綴、通知去代碼、可用優先排序與 28 筆歸因優惠券
 └── 8.0 B2B 合作藥局後台、知識庫與合規 RAG 問答
-    ├── 8.1 藥局優惠券核銷作業（API 409 防重／拒跨店）與轉換漏斗儀表板
-    ├── 8.2 藥局門市知識庫 CRUD（78 筆、9 大非處方用品分類）與非處方合規過濾
-    └── 8.3 Grounded-Only 精簡即時藥局 RAG 問答（< 20ms，上限 2 筆重點）與醫療問題單句安全轉介
+    ├── 8.1 藥局優惠券核銷作業（unixepoch()＋batch COUNT(*)＋409 防重）與轉換漏斗儀表板
+    ├── 8.2 藥局門市知識庫 CRUD（78 筆、9 大非處方用品分類、30s 快取）與非處方合規過濾
+    └── 8.3 Grounded-Only 溫馨簡短無截斷 AI 問答（FormattedRagMessage、急症轉介與優惠碼試算）
 ```
 
 ---
@@ -80,6 +81,7 @@
 | **1.6** | 前端效能最佳化與 Clean Code 重構 | 以 `React.lazy` + `<Suspense>` 拆分 `PharmacyPartnerPortal`（`30.55 kB`）與 `RealPharmacyLeafletMap` + `leaflet-src`（`6.75 kB` + `148.16 kB` + CSS `10.30 kB`），首次載入減少 `185.46 kB` JS（gzip `55.15 kB`）；`HomeHubTab` / `PrescriptionsTab` / `SimulatedPharmacyMap` 導入 `useMemo` 與 `Map` $O(1)$ 索引並共用預排序陣列；雲端存檔 `JSON.stringify` 移入 `600ms` debounce 回呼；抽離 `formatDistanceLabel`、`indexRefillEventsByDate`、`removeVisitAndCleanReferences` 純函式 | `lib/calendar-utils.ts`<br>`lib/home-utils.ts`<br>`lib/home-utils.test.ts`<br>`components/CareCompanionApp.tsx`<br>`components/HomeHubTab.tsx`<br>`components/PrescriptionsTab.tsx`<br>`components/SimulatedPharmacyMap.tsx`<br>`components/RealPharmacyLeafletMap.tsx` | 建置 manifest 驗證動態拆分生效；`main` 40/40 單元測試通過、0 TS 錯誤；Workers 部署成功 |
 | **1.7** | 全面全端 QA 稽核與資安強化 | B2B／領券／6 支 AI 端點強制 Session＋同源 CSRF 與容量上限（10 MB 音訊／6 MB 圖片）；`PUT /api/v1/family/state` `isValidFamilyStateShape`＋UTF-8 900 KB 檢查；`0002` 安全重建表與 `0006` 服務代碼正規化；修復手動摘要發布 stale closure、跨帳號存檔競態、離線佇列保留失敗項、麥克風與照片 URL 回收、深色模式對比、`<html suppressHydrationWarning>`、`Asia/Taipei` 時區、早午晚排序、曆法驗證與 `localStorage` 陣列防呆；統一 `503`/`504` 與 `tsc`/`eslint` 歸零 | `lib/api-utils.ts`<br>`lib/ai-route-guard.ts`<br>`lib/health-db.ts`<br>`lib/storage.ts`<br>`lib/nhi-calculator.ts`<br>`lib/prescription-ocr.ts`<br>`eslint.config.mjs`<br>`migrations-health/0002_add_pharmacist_role.sql`<br>`migrations/0006_normalize_family_child_friendly.sql` | `tsc --noEmit` 0 錯誤、`eslint .` 0 錯誤、線上 API 安全煙霧測試 10/10 通過 |
 | **1.8** | 全面 UI/UX 健檢修復與無障礙細節打磨 | 新增共用 `lib/fetch-utils.ts`（`fetchWithTimeout` / `parseJsonSafe`）；修復 360px 頂部列與月曆防裁切、深色模式透明度／舊色票／焦點外框與 QR 白底 `.qr-light-surface` 豁免、藥局錯誤紅框與空狀態重試、`DEFERRED` 補登閉環、固定底部 Toast 與雲端重試列、語音逾時／內建瀏覽器／權限三段式文案與 `isEncoding` 過渡態、`帳號群組碼 (FAM-...)` 與 `單人共用碼 (HJZ-...)` 統一、`AccessibleBottomSheet` 焦點鎖定、全站 `htmlFor`/`id`、密碼顯示切換、行內中文驗證與確認框、Leaflet `44×44` 圖釘、以及 `pb-6` 去重複留白與預設欄位改 placeholder | `lib/fetch-utils.ts`<br>`lib/voice-browser.ts`<br>`app/globals.css`<br>`components/ui/AccessiblePrimitives.tsx`<br>`components/CareCompanionApp.tsx`<br>`components/HomeHubTab.tsx`<br>`components/VisitsTab.tsx`<br>`components/PrescriptionsTab.tsx`<br>`components/DailyRecordHelperPanel.tsx`<br>`components/DailyRecordsTimelineView.tsx`<br>`components/AddPrescriptionModal.tsx`<br>`components/AddVisitScheduleModal.tsx`<br>`components/AddOrLinkCareeSheet.tsx`<br>`components/CareeManagementSheet.tsx`<br>`components/CloudAuthGate.tsx`<br>`components/CloudAccountSheet.tsx`<br>`components/PharmacyPartnerPortal.tsx` | 11 嚴重＋12 中等＋全部輕微項目完成；雙分支 `tsc`、`eslint`、單元測試與建置全數通過 |
+| **1.9** | 壓力測試與併發韌性加固 | 修復全部高／中／低風險項目：`flushOfflineQueue` 同步鎖／指數退避／`PRE_VISIT_CONFIRM`／IndexedDB（`offline-audio-db.ts`）；Gemini `maxTotalCalls ≤ 3`、deadline、`429/402` 快速失敗與 `classifyGeminiErrorStatus`；滑動視窗限流、串流 Body 上限、零寬字元清理、PBKDF2 驗證後置與 `SQLITE_CONSTRAINT` `409`；`PATCH /api/v1/family/state` 原子核銷與 `family-merge.ts` 三方合併；13 元件同步 Mutex；`image-compress.ts` `≤ 5 MB` 與 Blob URL／Canvas／麥克風／計時器回收；`parseLines` 劑量數字正規式；藥局／知識庫 30s TTL 快取；Batch 領券、`Intl` 快取、高熵 6 位碼、20 筆分頁與 50 則對話上限 | `lib/api-utils.ts`<br>`lib/gemini.ts`<br>`lib/family-merge.ts`<br>`lib/image-compress.ts`<br>`lib/offline-audio-db.ts`<br>`lib/resilience.test.ts`<br>`lib/health-db.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`lib/pharmacy-rag-db.ts`<br>`migrations/0008_unique_active_coupon_index.sql`<br>`components/CareCompanionApp.tsx`<br>`components/VisitsTab.tsx`<br>`components/AddPrescriptionModal.tsx`<br>`components/VoiceRecorderControl.tsx`<br>`components/DailyRecordHelperPanel.tsx`<br>`components/RealPharmacyLeafletMap.tsx` | D1 `0008` 套用成功；`GET /api/v1/ads/pharmacies` 12 併發 P95 `913 ms`；Workers `37/37`、`main` `44/44` 測試全數通過 |
 | **2.1** | 密碼登入閘門與 5 組 D1 帳號 | `CloudAuthGate` 攔截未登入存取；PBKDF2-SHA256（100,000 次）雜湊密碼＋HttpOnly Cookie Session；已預置 4 位林家成員（共用 `fam-lin-001`）與 1 位合作藥師（`PHARMACY_PARTNER` 綁定 `ph-daan-01`）；切換帳號一律須登出並重輸密碼 | `components/CloudAuthGate.tsx`<br>`components/CloudAccountSheet.tsx`<br>`lib/health-auth.ts`<br>`app/api/v1/auth/*/route.ts`<br>`app/api/v1/family/state/route.ts` | 未登入與錯誤密碼回傳 `401`；5 組帳號登入全數通過且藥師遭 `403` 隔離 |
 | **2.2** | 雙代碼命名統一與分組設定 | 區分「帳號群組碼」（`FAM-...`）與「單人共用碼」（`HJZ-...`）；設定彈窗分組為「顯示設定／家人檔案管理／帳號」並統一命名；`main` 保留 AI Studio 單機切換器 | `components/CloudAccountSheet.tsx`<br>`components/CareeManagementSheet.tsx`<br>`components/CareCompanionApp.tsx` | 兩組邀請碼說明清晰；無免密碼切換漏洞（Cloudflare 版） |
 | **2.3** | 三類被照護者建檔與串連核准 | 支援「我自己（本人）」、「成年家人」、「未成年兒童」；重複本人防呆；`careeLinkCode` 或同名同生年觸發串連核准與法定代理人同意 | `components/AddOrLinkCareeSheet.tsx`<br>`components/CareeManagementSheet.tsx` | 每位使用者限建 1 筆本人檔案；未成年強制法定代理人同意 |
@@ -105,7 +107,7 @@
 | **7.4** | 合規防火牆、動態優惠碼與一鍵領取全部 | `/api/v1/ads/pharmacies` 攔截醫療隱私參數（HTTP `400`）；依 `pharmacyId` 配發專屬前綴；提供「`一鍵領取全部`」（略過已領、每批 4 筆呼叫 API、`onCouponsClaimedBatch` 單次寫入 D1、部分失敗提示）；通知不顯示代碼；`COMMERCE_DB` 共 28+ 筆（`main` 23 筆預設） | `app/api/v1/ads/pharmacies/route.ts`<br>`lib/pharmacy-commerce-db.ts`<br>`components/PrescriptionsTab.tsx`<br>`components/CareCompanionApp.tsx`<br>`components/SavedVouchersTabView.tsx` | 夾帶病史回 400；一鍵領取略過重複且單次存檔，通知無代碼 |
 | **8.1** | 合作藥局核銷與轉換統計後台 | 藥師輸入優惠碼或點擊立即核銷（成功自動清空輸入框防誤按，API 對重複／跨店核銷回傳 `HTTP 409 Conflict`），補齊 17 家門市名稱對照，隱藏所有 `ph-*`／`05` 代號與測試範例框 | `components/PharmacyPartnerPortal.tsx`<br>`components/CouponCodeDisplay.tsx`<br>`app/api/v1/ads/conversions/redeem/route.ts` | 本店核銷更新 `REDEEMED`；跨店與重複核銷明確阻擋 |
 | **8.2** | 藥局知識庫管理（78 筆、9 大分類＋合規過濾） | `COMMERCE_DB` 預設 **78 筆合規知識庫**（`0007_seed_rich_knowledge_qa.sql` 新增 32 筆慢箋規則／平台操作／無障礙設施／9 大非處方用品分類／週末早晚班彙整）；`NON_RX_PRODUCT_CATEGORY_OPTIONS` 共用 9 項非處方分類並於 API 白名單驗證；NFKC 雙向合規檢查與 `compliance_approved = 1` 過濾 | `app/api/v1/pharmacy/knowledge/route.ts`<br>`lib/pharmacy-rag-db.ts`<br>`lib/types.ts`<br>`components/PharmacyPartnerPortal.tsx`<br>`migrations/0007_seed_rich_knowledge_qa.sql` | 78 筆全數可檢索、0 違規、非處方分類前後端一致 |
-| **8.3** | Grounded-Only 精簡即時藥局問答 | 即時零幻覺知識庫檢索（`< 20ms`），每次最多回覆 **2 筆精簡重點**、保留完整電話不截斷、精簡來源小標籤與 2 顆短追問膠囊；醫療診斷／停藥問題改為單句安全轉介（移除重複警示框） | `components/PharmacyRagQaPanel.tsx`<br>`components/FloatingPharmacyHelper.tsx`<br>`app/api/v1/pharmacy/rag-qa/route.ts` | 回覆簡潔可掃讀、不截斷電話、醫療問題觸發轉介 |
+| **8.3** | Grounded-Only 溫馨簡短無截斷 AI 問答 | 透過 Gemini 嚴格依據 `<context>` 作答（強化 `WELCOME100`／`HEALTH250`／`REST90`／`ENERGY150`／`FREESHIP` `+20` 精準加權），搭配 `FormattedRagMessage.tsx` 安全渲染 `**粗體**`、行內優惠碼與比較表格；零截斷、急症就醫／119 提醒、醫材護具／指示藥排除優惠碼、單一優惠碼推薦與藥師安全提醒（含無截斷降級） | `components/FormattedRagMessage.tsx`<br>`components/PharmacyRagQaPanel.tsx`<br>`components/FloatingPharmacyHelper.tsx`<br>`app/api/v1/pharmacy/rag-qa/route.ts`<br>`lib/pharmacy-rag-db.ts` | 實測「護膝＋液態鈣＋WELCOME100」精準回覆 NT$ 1,590 且無截斷；急症／調藥安全轉介正常 |
 
 ---
 
@@ -210,19 +212,19 @@ sequenceDiagram
 | `/api/v1/auth/login` | `POST` | 驗證 Email＋密碼登入家庭或藥師帳號（Cloudflare 版） | `email`, `password` | `200` + Set-Cookie / `401` |
 | `/api/v1/auth/logout` | `POST` | 撤銷 Session 並清除 Cookie（Cloudflare 版） | Cookie `cc_session` | `200` |
 | `/api/v1/auth/me` | `GET` | 查詢目前登入身分與家庭成員（藥師無家庭資料） | Cookie `cc_session` | `200 { authenticated, user, family, members }` |
-| `/api/v1/family/state` | `GET` / `PUT` | 讀寫家庭健康狀態（樂觀鎖 `expectedVersion`，藥師遭 `403`） | PUT: `state`, `expectedVersion` | `200` / `401` / `403` / `409 Conflict` |
+| `/api/v1/family/state` | `GET` / `PUT` / `PATCH` | 讀寫家庭健康狀態（PUT 樂觀鎖 `expectedVersion`；PATCH `FULFILL_REFILL` 原子單筆領藥核銷，藥師遭 `403`） | PUT: `state`, `expectedVersion`<br>PATCH: `action`, `prescriptionId`, `refillSequence`, `notification?` | `200` / `401` / `403` / `409 Conflict` / `413` / `429` |
 | `/api/docs/prd` | `GET` | 下載根目錄單一來源 `PRD.md`（相容 Workers） | — | `200 text/markdown; charset=utf-8`（附件 `CareCompanion-PRD.md`） |
-| `/api/v1/audio/transcribe` | `POST` | 國台語醫療語音轉繁體中文文字（15 秒逾時） | `audioBase64`, `mimeType`, `contextHint?` | `200 { transcript, outputScript: "zh-TW" }` / `422 noSpeech/tooShort` / `503 apiKeyMissing` / `504 timedOut` |
-| `/api/v1/records/period-summary` | `POST` | 彙整未看診期間家人日常紀錄（25 秒逾時） | `careeName`, `periodStart?`, `periodEnd?`, `records[]` | `200 { healthTrends[], medicationAndLifestyle[], suggestedQuestions[] }` / `400` / `503` |
-| `/api/v1/visits/questions/generate` | `POST` | 依引導回覆、日常紀錄與病史生成看診提問 | `careeName`, `careeType`, `hospitalName`, `department`, `selfReported`, `recentObservations`, `guidedPrompts` | `200 { questions[], assistantNote, aiConnected, aiDisclaimer }` / `400` / `502` / `503` |
-| `/api/v1/visits/questions/refine` | `POST` | 透過自然語言對話增修／排序看診提問 | `currentQuestions[]`, `userMessage`, `history[]` | `200 { assistantReply, updatedQuestions[] }` |
-| `/api/v1/visits/summary/convert` | `POST` | 陪診錄音／逐字稿／單據轉結構化摘要＋回診日偵測 | `audioBase64?`, `transcriptText?`, `photoBase64?`, `visitDate`, `hospitalName`, `department` | `200 { transcript, structuredSummary, nextVisitDetection }` |
-| `/api/v1/prescriptions/ocr` | `POST` | 多圖慢箋／藥袋照片 OCR 解析開立日與領藥期程 | `multipart/form-data` 或 JSON `images[]` | `200 { extracted, imageCount, aiDisclaimer }` / `400` / `503` |
-| `/api/v1/ads/pharmacies` | `GET` | 取得鄰近合規健保合作藥局（禁止醫療隱私參數） | Query: `district?`, `ageGroup?`, `gender?` | `200 { pharmacies[], complianceNotice }` / `400 隱私參數攔截` |
-| `/api/v1/ads/attributions` | `POST` | 領取藥局優惠券並建立唯一歸因碼 | `pharmacyId`, `ownerUserId?` | `200 { attribution }` / `400` |
-| `/api/v1/ads/conversions/redeem` | `GET` / `POST` | 查詢藥局轉換漏斗統計 / 核銷優惠碼 | GET: `pharmacyId?`<br>POST: `couponCode`, `pharmacyId` | `200` / `409 Conflict`（重複核銷或跨店） |
-| `/api/v1/pharmacy/knowledge` | `GET` / `POST` / `DELETE` | 藥局門市知識庫查詢、合規上架與刪除 | POST: `pharmacyId`, `category`, `title`, `content`, `keywords[]` | `200 { docs[] }` / `200 { doc }` / `400 合規攔截` |
-| `/api/v1/pharmacy/rag-qa` | `POST` | 即時 Grounded-Only 藥局與系統問答（`< 20ms`） | `question`, `pharmacyId?`, `district?`, `audience?` | `200 { answer, citations[], isMedicalRedirect, groundedOnly, suggestedFollowUps[] }` |
+| `/api/v1/audio/transcribe` | `POST` | 國台語醫療語音轉繁體中文文字（15 秒逾時、限流與上限檢查） | `audioBase64`, `mimeType`, `contextHint?` | `200 { transcript, outputScript: "zh-TW" }` / `400` / `413` / `422` / `429` / `503` / `504` |
+| `/api/v1/records/period-summary` | `POST` | 彙整未看診期間家人日常紀錄（25 秒逾時） | `careeName`, `periodStart?`, `periodEnd?`, `records[]` | `200 { healthTrends[], medicationAndLifestyle[], suggestedQuestions[] }` / `400` / `429` / `503` / `504` |
+| `/api/v1/visits/questions/generate` | `POST` | 依引導回覆、日常紀錄與病史生成看診提問 | `careeName`, `careeType`, `hospitalName`, `department`, `selfReported`, `recentObservations`, `guidedPrompts` | `200 { questions[], assistantNote, aiConnected, aiDisclaimer }` / `400` / `429` / `502` / `503` / `504` |
+| `/api/v1/visits/questions/refine` | `POST` | 透過自然語言對話增修／排序看診提問 | `currentQuestions[]`, `userMessage`, `history[]` | `200 { assistantReply, updatedQuestions[] }` / `400` / `429` / `502` / `503` / `504` |
+| `/api/v1/visits/summary/convert` | `POST` | 陪診錄音／逐字稿／單據轉結構化摘要＋回診日偵測（共用 24 秒預算） | `audioBase64?`, `transcriptText?`, `photoBase64?`, `visitDate`, `hospitalName`, `department` | `200 { transcript, structuredSummary, nextVisitDetection }` / `400` / `413` / `422` / `429` / `503` / `504` |
+| `/api/v1/prescriptions/ocr` | `POST` | 多圖慢箋／藥袋照片 OCR 解析（單張 `≤ 6 MB`、總計 `≤ 12 MB`） | `multipart/form-data` 或 JSON `images[]` | `200 { extracted, imageCount, aiDisclaimer }` / `400` / `413` / `429` / `503` / `504` |
+| `/api/v1/ads/pharmacies` | `GET` | 取得鄰近合規健保合作藥局（純讀取＋30s 快取、禁止醫療隱私參數） | Query: `district?`, `ageGroup?`, `gender?` | `200 { pharmacies[], complianceNotice }` / `400 隱私參數攔截` / `429` |
+| `/api/v1/ads/attributions` | `POST` | 單筆或批次（`pharmacyIds[]`）領取藥局優惠券並建立唯一歸因碼 | `pharmacyId` 或 `pharmacyIds[]` | `200 { attribution }` / `200 { attributions[] }` / `400` / `429` |
+| `/api/v1/ads/conversions/redeem` | `GET` / `POST` | 查詢藥局轉換漏斗統計 / 核銷優惠碼（`unixepoch()` + batch `COUNT(*)`） | GET: `pharmacyId?`<br>POST: `couponCode`, `pharmacyId` | `200` / `409 Conflict`（重複核銷或跨店） / `410` / `429` |
+| `/api/v1/pharmacy/knowledge` | `GET` / `POST` / `DELETE` | 藥局門市知識庫查詢（30s 快取）、合規上架與刪除 | POST: `pharmacyId`, `category`, `title`, `content`, `keywords[]` | `200 { docs[] }` / `200 { doc }` / `400 合規攔截` / `429` |
+| `/api/v1/pharmacy/rag-qa` | `POST` | 溫馨簡短無截斷 Grounded-Only 藥局 AI 問答（含急症／法規／優惠碼試算） | `question`, `pharmacyId?`, `district?`, `audience?` | `200 { answer, citations[], isMedicalRedirect, groundedOnly, suggestedFollowUps[] }` / `400` / `429` |
 
 ---
 
@@ -232,7 +234,7 @@ sequenceDiagram
 | :--- | :--- | :--- | :---: | :--- | :--- |
 | **R-01** | 資料持久化與多裝置同步 | `main` 預覽版存於 `localStorage`（`v14`）與記憶體 DB；`cloudflare-deploy` 已遷移至雙隔離 Cloudflare D1 | **低（Cloudflare）／中（main）** | Cloudflare 正式版已上線 `care-companion-health-db` 與 `care-companion-commerce-db`，透過內容比對避免無限重存 | 持續定期匯出 D1 備份並保留離線佇列 |
 | **R-02** | 身分認證與權限邊界 | `main` 預覽版為免登入角色切換；`cloudflare-deploy` 已啟用密碼登入閘門與 Server-Side 權限檢查 | **低（Cloudflare）／高（main）** | PBKDF2-SHA256 100,000 次、SHA-256 Session、HttpOnly+Secure+SameSite=Lax Cookie、CSRF 同源檢查、藥師存取家庭 API 回傳 `403` | 僅對 `cloudflare-deploy` 導入真實使用者；未來可擴充忘記密碼信箱驗證 |
-| **R-03** | AI 語音／摘要配額與波動 | Gemini API 免費層（Free Tier）具每分鐘／每日配額限制，偶發 `429`／`503`／`402` 或無金鑰狀態；且免費層政策可能將輸入用於模型改善 | **中** | 單一 `GEMINI_API_KEY` 優先走標準端點 `gemini-3.5-flash-lite`（備援 `gemini-4-hydrogen`、`gemini-2.5-flash` 與 `vertexai` 備援）、指數退避重試、15–25 秒逾時、OpenCC 繁中與醫療免責聲明 | 正式輸入真實照護資料前升級付費計費層級；建立長時陪診錄音切片與背景佇列；高風險藥名／劑量增加人工二次核對 |
+| **R-03** | AI 語音／摘要配額與波動 | Gemini API 免費層（Free Tier）具每分鐘／每日配額限制，偶發 `429`／`503`／`402` 或無金鑰狀態；且免費層政策可能將輸入用於模型改善 | **中** | `lib/gemini.ts` 設整體 deadline 與 `maxTotalCalls ≤ 3`、`429/402` 快速失敗、移除 `INVALID_ARGUMENT` 重試、`classifyGeminiErrorStatus` 正確對應 `429/503/400/504`（附 `Retry-After`）、Isolate 滑動視窗限流、OpenCC 繁中與醫療免責聲明 | 正式輸入真實照護資料前升級付費計費層級，並於 Cloudflare WAF 增設跨節點 Rate Limiting Rule |
 | **R-04** | 醫療法規與隱私合規（PDPA / 藥事法） | 合作藥局推薦若不慎滲入疾病診斷或處方藥品名，或知識庫出現處方藥促銷文案，將違反台灣法規 | **高** | `/api/v1/ads/pharmacies` 設參數白名單防火牆（`400`）；知識庫上架檢查違規詞；RAG 問答遇醫療諮詢強制轉介 | 增設稽核日誌（Audit Log）、敏感病史欄位級加密與定期法遵詞庫更新 |
 | **R-05** | 雙分支與部署設定漂移 | `cloudflare-deploy` 分支於 `package.json` 加上 `"type": "module"` 並含 D1／登入閘門檔案，若誤併回 `main` 會導致 AI Studio 預覽啟動失敗；且獨立建置若忽略 `PRD.md` 會造成下載 404 | **中** | 明確分離 `main`（AI Studio / Standalone）與 `cloudflare-deploy`（vinext Workers），僅以單檔同步共用 UI／資料／文件並排除 Cloudflare 專用檔；`/api/docs/prd` 已改用 `?raw` / `asset/source` 打包 | 每次同步後執行 `git grep` 洩漏檢查、`tsc --noEmit` 與 `node --check server.js` 驗證 |
 | **R-06** | 高齡操作誤觸、地圖擁擠與圖片體積 | 多家藥局於手機小螢幕易標籤重疊，且無 Cloudflare Images 綁定時原圖過大影響載入速度；部分圖片若逢生成配額限制須改採合法替代圖源 | **中** | Leaflet 地圖僅於「選取中」藥局顯示標籤、列表模式設 `max-h-[360px]` 捲動、17 張門市圖全壓縮至 `71.2–152.4 KB`（其中 1 張採 Unsplash 免費授權實拍圖）、高齡大字／深色模式與診後鎖定防誤刪 | 後續可加入語音播報（TTS）、視需求將 Unsplash 圖替換為無品牌圖，並評估啟用 Cloudflare Images 與 360px E2E 回歸測試 |
@@ -247,4 +249,5 @@ sequenceDiagram
 | `lib/home-utils.test.ts` | 首頁排程計算、距離格式 `formatDistanceLabel`、慢箋日期索引 `indexRefillEventsByDate` 與刪除看診引用清理 `removeVisitAndCleanReferences` |
 | `lib/period-summary.test.ts` | 未看診期間狀態整理資料標準化與邊界處理（已改用相對今日動態日期，`40/40` 單元測試全數通過） |
 | `lib/prescription-ocr.test.ts` | 慢箋／藥袋 OCR 多圖輸入解析與欄位正規化 |
-| `lib/seed-data.test.ts` | 測試種子資料完整性、`v14` 快取鍵升級與舊版 `v13` 汰換驗證 |
+| `lib/resilience.test.ts` | `classifyGeminiErrorStatus`（`429/503/400/402`）、零寬字元清理、滑動視窗限流、409 ID 三方合併（Workers 分支）、高熵 6 位配對碼與無效日期防護（`cloudflare-deploy` **37/37**、`main` **44/44** 通過） |
+| `lib/seed-data.test.ts` | 測試種子資料完整性、`v14` 快取鍵升級與舊版 `v13` 汰換驗證（`main` 分支） |
