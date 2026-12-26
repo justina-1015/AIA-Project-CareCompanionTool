@@ -102,6 +102,11 @@ const CATEGORY_LABEL_MAP: Record<PharmacyKnowledgeCategory, string> = {
 const STORE_FALLBACK_NAME: Record<string, string> = {
   'ph-daan-01': '安康鄰里社區藥局（大安仁愛店）',
   'ph-daan-02': '仁愛康健社區藥局（大安信義店）',
+  'ph-daan-03': '敦南樂齡健康藥局（大安科技店）',
+  'ph-daan-04': '忠孝長青社區藥局（東區敦化店）',
+  'ph-xinyi-01': '松德安心藥局（信義松德店）',
+  'ph-zz-01': '南門仁和健保藥局（中正紀念堂店）',
+  'ph-zs-01': '松江好鄰居藥局（中山南京店）',
 };
 
 export default function PharmacyPartnerPortal({
