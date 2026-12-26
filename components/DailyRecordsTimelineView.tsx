@@ -316,18 +316,20 @@ export default function DailyRecordsTimelineView({
               <span className="h-9 w-9 rounded-2xl bg-[#FFF3E8] border border-[#F4B183] flex items-center justify-center shrink-0">
                 <Sparkles className="h-4 w-4 text-[#E07A38]" />
               </span>
-              <div className="min-w-0 flex-1 space-y-1">
+              <div className="min-w-0 flex-1 space-y-0.5">
                 <h2
                   data-testid="period-summary-heading"
                   className={`font-extrabold text-[#2B2D42] leading-snug break-words whitespace-normal ${
                     elderMode ? 'text-base sm:text-lg' : 'text-sm sm:text-base'
                   }`}
                 >
-                  未看診期間狀態整理（{periodWindow.headerRangeLabel}・共{' '}
-                  {periodRecords.length} 筆紀錄）
+                  看診前重點整理
                 </h2>
-                <p className="text-xs text-[#6B7280] leading-relaxed break-words whitespace-normal">
-                  彙整這段期間的身體變化、用藥作息與建議回診提問，方便看診時直接給醫師參考。
+                <p className="text-xs font-semibold text-[#C05621] tabular-nums">
+                  {periodWindow.headerRangeLabel} · 共 {periodRecords.length} 筆紀錄
+                </p>
+                <p className="text-xs text-[#6B7280] leading-relaxed break-words whitespace-normal pt-0.5">
+                  彙整這段期間的身體變化、用藥作息與建議回診提問，看診時可直接給醫師參考。
                 </p>
               </div>
             </div>

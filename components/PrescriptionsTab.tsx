@@ -327,6 +327,9 @@ export default function PrescriptionsTab({
                                 : `${meters} 公尺`}{' '}
                               · 步行約 {walkMinutes} 分鐘
                             </p>
+                            <p className="text-xs text-[#6B7280] tabular-nums break-words whitespace-normal">
+                              {p.businessHours} · {p.phone}
+                            </p>
                             <p className="rounded-xl bg-[#EBF8F6] border border-[#BBE5DF] px-3.5 py-2.5 text-sm font-bold text-[#1F7A6F] leading-relaxed break-words whitespace-normal">
                               {p.offerHeadline}
                             </p>

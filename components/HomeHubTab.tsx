@@ -1156,8 +1156,14 @@ export default function HomeHubTab({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-xs text-[#6B7280] hidden sm:inline">
-                      {isPublished ? '已分享' : meta.shortLabel}
+                    <span className="text-xs font-semibold text-[#6B7280] whitespace-nowrap">
+                      {isPublished
+                        ? '已分享'
+                        : light === 'yellow'
+                          ? '已準備'
+                          : light === 'green'
+                            ? '已完成'
+                            : '已預約'}
                     </span>
                     <ChevronRight
                       className="h-4 w-4 text-[#9CA3AF]"

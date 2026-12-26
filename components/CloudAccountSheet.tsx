@@ -270,7 +270,7 @@ export default function CloudAccountSheet({
                     家庭：{session.family.name}
                   </p>
                   <p className="text-xs text-[#6B7280] leading-relaxed">
-                    將以下「家庭邀請碼」傳給家人，他們在另一台手機註冊帳號並選擇「加入現有家庭」即可同步看診紀錄、慢箋與日常觀察：
+                    傳給尚未註冊的家人：註冊時選擇「加入現有家庭」並輸入這組<strong>家庭群組邀請碼</strong>，即可共享家人紀錄。
                   </p>
                   <div className="flex items-center gap-2">
                     <code className="flex-1 rounded-xl border border-[#EFE6DD] bg-[#FFFBF7] px-3 py-2.5 text-center font-mono text-base font-extrabold tracking-widest text-[#2B2D42]">

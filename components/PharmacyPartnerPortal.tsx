@@ -260,6 +260,7 @@ export default function PharmacyPartnerPortal({
         });
       } else {
         onCouponRedeemed(data.attribution);
+        setScanInput('');
         setAnalytics(data.analytics?.metrics ?? []);
         setRecentAttributions(data.analytics?.recentAttributions ?? []);
         setRedeemFeedback({
