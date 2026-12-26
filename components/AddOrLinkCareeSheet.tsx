@@ -120,8 +120,10 @@ export default function AddOrLinkCareeSheet({
     existingSelfCaree ? '1958-06-15' : '1988-05-15'
   );
   const [newGender, setNewGender] = useState<Gender>('MALE');
-  const [newAddress, setNewAddress] = useState('台北市大安區仁愛路四段 128 號');
-  const detectedDistrict = extractDistrictFromAddress(newAddress, '台北市大安區');
+  const [newAddress, setNewAddress] = useState('');
+  const detectedDistrict = newAddress.trim()
+    ? extractDistrictFromAddress(newAddress, '台北市大安區')
+    : '';
   const [newManagementMode, setNewManagementMode] =
     useState<ProfileManagementMode>('SELF_CONFIRM_REQUIRED');
   const [newGuardianChecked, setNewGuardianChecked] = useState(false);
@@ -196,7 +198,7 @@ export default function AddOrLinkCareeSheet({
 
   const getMaintainerNames = (caree: Caree): string => {
     if (caree.authorizedUserIds.length === 0) {
-      return '封存歷史檔案（可透過邀請碼找回）';
+      return '暫時隱藏的檔案（可輸入單人共用碼找回）';
     }
     const names = caree.authorizedUserIds.slice(0, 3).map((uid) => {
       const m = allCaregivers.find((cg) => cg.userId === uid);
@@ -310,7 +312,7 @@ export default function AddOrLinkCareeSheet({
 
     setNewDisplayName('');
     setNewNickname('');
-    setNewAddress('台北市大安區仁愛路四段 128 號');
+    setNewAddress('');
     setNewMedHistory('');
     setNewDrugAllergy('');
     setNewFoodAllergy('');
@@ -356,12 +358,12 @@ export default function AddOrLinkCareeSheet({
             }`}
           >
             <KeyRound className="h-4 w-4 shrink-0" />
-            <span>輸入邀請碼串連</span>
+            <span>輸入共用碼串連</span>
           </button>
         </div>
 
         {/* ================================================================ */}
-        {/* TAB A: LINK EXISTING CAREE VIA FAMILY INVITE CODE                */}
+        {/* TAB A: LINK EXISTING CAREE VIA SINGLE-CAREE SHARE CODE           */}
         {/* ================================================================ */}
         {sheetTab === 'link' && (
           <div className="space-y-4">
@@ -371,15 +373,19 @@ export default function AddOrLinkCareeSheet({
                 <span>適用情境：同一位成年人／長者或無手機兒童跨家人共用檔案</span>
               </p>
               <p>
-                請向已建檔的家人（或兒童之法定代理人）取得「家庭照護邀請碼」，輸入後即可立即同步所有日常紀錄、看診摘要與慢箋，無需重複建檔，也不需兒童持有個人手機。
+                請向已建檔的家人（或兒童之法定代理人）取得「單人共用碼（HJZ-...）」，輸入後即可立即同步所有紀錄，無需重複建檔。若要註冊新帳號加入整個家庭，請改用「帳號群組碼（FAM-...）」。
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#3C4A56]">
-                輸入家庭照護邀請碼
+              <label
+                htmlFor="link-caree-code"
+                className="text-xs font-bold text-[#3C4A56]"
+              >
+                輸入單人共用碼（HJZ-...）
               </label>
               <input
+                id="link-caree-code"
                 type="text"
                 value={inviteCodeInput}
                 onChange={(e) => {
@@ -421,7 +427,7 @@ export default function AddOrLinkCareeSheet({
                         ? '成年人（長者註記）'
                         : '成年人'}
                   </p>
-                  <p className="text-[11px] text-[#6A7682]">
+                  <p className="text-xs text-[#6A7682]">
                     {getMaintainerNames(codeMatchedCaree)}
                   </p>
                 </div>
@@ -460,7 +466,7 @@ export default function AddOrLinkCareeSheet({
             ) : (
               normalizedCode.length >= 6 && (
                 <p className="text-xs text-[#7A2828] bg-[#FDF2F2] border border-[#E7BEBE] rounded-xl p-3">
-                  查無此家庭照護邀請碼，請向已建檔家人確認代碼是否輸入正確。
+                  查無此單人共用碼，請向已建檔家人確認代碼是否輸入正確。
                 </p>
               )
             )}
@@ -470,6 +476,16 @@ export default function AddOrLinkCareeSheet({
                 {linkFeedback.message}
               </p>
             )}
+
+            <AccessibleButton
+              type="button"
+              variant="secondary"
+              fullWidth
+              elderMode={elderMode}
+              onClick={resetAndClose}
+            >
+              取消
+            </AccessibleButton>
           </div>
         )}
 
@@ -491,13 +507,13 @@ export default function AddOrLinkCareeSheet({
                   setConfirmDifferentPerson(false);
                   setCreateError(null);
                 }}
-                className={`min-h-[44px] rounded-xl text-xs font-bold transition-all active:scale-[0.98] px-1 ${
+                className={`min-h-[44px] rounded-xl text-xs sm:text-sm font-bold transition-all active:scale-[0.98] px-1 ${
                   selectedCategory === 'SELF'
                     ? 'bg-[#FFFEFC] text-[#2B4354] shadow-sm'
                     : 'text-[#5B6874]'
                 }`}
               >
-                我自己（本人）
+                本人
               </button>
               <button
                 type="button"
@@ -511,7 +527,7 @@ export default function AddOrLinkCareeSheet({
                   setConfirmDifferentPerson(false);
                   setCreateError(null);
                 }}
-                className={`min-h-[44px] rounded-xl text-xs font-bold transition-all active:scale-[0.98] px-1 ${
+                className={`min-h-[44px] rounded-xl text-xs sm:text-sm font-bold transition-all active:scale-[0.98] px-1 ${
                   selectedCategory === 'ADULT'
                     ? 'bg-[#FFFEFC] text-[#24313C] shadow-sm'
                     : 'text-[#5B6874]'
@@ -531,13 +547,13 @@ export default function AddOrLinkCareeSheet({
                   setConfirmDifferentPerson(false);
                   setCreateError(null);
                 }}
-                className={`min-h-[44px] rounded-xl text-xs font-bold transition-all active:scale-[0.98] px-1 ${
+                className={`min-h-[44px] rounded-xl text-xs sm:text-sm font-bold transition-all active:scale-[0.98] px-1 ${
                   selectedCategory === 'CHILD'
                     ? 'bg-[#FFFEFC] text-[#24313C] shadow-sm'
                     : 'text-[#5B6874]'
                 }`}
               >
-                未成年兒童
+                兒童
               </button>
             </div>
 
@@ -565,12 +581,16 @@ export default function AddOrLinkCareeSheet({
               </div>
             ) : (
               <>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#3C4A56]">
-                  真實姓名（身分防重複比對）
+                <label
+                  htmlFor="new-caree-name"
+                  className="text-xs font-bold text-[#3C4A56]"
+                >
+                  真實姓名（防重複比對）
                 </label>
                 <input
+                  id="new-caree-name"
                   type="text"
                   required
                   value={newDisplayName}
@@ -590,10 +610,14 @@ export default function AddOrLinkCareeSheet({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#3C4A56]">
+                <label
+                  htmlFor="new-caree-nickname"
+                  className="text-xs font-bold text-[#3C4A56]"
+                >
                   {selectedCategory === 'SELF' ? '頁籤顯示名稱' : '家庭稱呼'}
                 </label>
                 <input
+                  id="new-caree-nickname"
                   type="text"
                   required
                   value={newNickname}
@@ -613,10 +637,14 @@ export default function AddOrLinkCareeSheet({
             {/* Full YYYY-MM-DD Birth Date + Automatic >= 65 Senior Tag Calculation */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#3C4A56]">
+                <label
+                  htmlFor="new-caree-birthdate"
+                  className="text-xs font-bold text-[#3C4A56]"
+                >
                   出生年月日（滿 65 歲自動標記長者）
                 </label>
                 <input
+                  id="new-caree-birthdate"
                   type="date"
                   required
                   min="1910-01-01"
@@ -631,8 +659,14 @@ export default function AddOrLinkCareeSheet({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#3C4A56]">性別</label>
+                <label
+                  htmlFor="new-caree-gender"
+                  className="text-xs font-bold text-[#3C4A56]"
+                >
+                  性別
+                </label>
                 <select
+                  id="new-caree-gender"
                   value={newGender}
                   onChange={(e) => setNewGender(e.target.value as Gender)}
                   className="w-full rounded-xl border border-[#D9D0C3] bg-[#FFFEFC] px-3 min-h-[46px] text-sm"
@@ -742,18 +776,22 @@ export default function AddOrLinkCareeSheet({
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold text-[#6E391E]">
-                        方式一：輸入邀請碼立即串連
+                      <label
+                        htmlFor="inline-caree-code"
+                        className="text-xs font-bold text-[#6E391E]"
+                      >
+                        方式一：輸入單人共用碼（HJZ-...）立即串連
                       </label>
-                      <div className="flex gap-2">
+                      <div className="flex flex-col sm:flex-row gap-2">
                         <input
+                          id="inline-caree-code"
                           type="text"
                           value={inlineCodeInput}
                           onChange={(e) => {
                             setInlineCodeInput(e.target.value.toUpperCase());
                             setInlineLinkError(null);
                           }}
-                          placeholder="請輸入家庭照護邀請碼"
+                          placeholder="請輸入單人共用碼"
                           className="flex-1 min-w-0 rounded-xl border border-[#D9C48E] bg-[#FFFEFC] px-3 min-h-[44px] font-mono text-xs font-bold uppercase text-[#24313C]"
                         />
                         <button
@@ -771,7 +809,7 @@ export default function AddOrLinkCareeSheet({
                         </button>
                       </div>
                       {inlineLinkError && (
-                        <p className="text-[11px] font-bold text-[#7A2828]">
+                        <p className="text-xs font-bold text-[#7A2828]">
                           {inlineLinkError}
                         </p>
                       )}
@@ -788,7 +826,7 @@ export default function AddOrLinkCareeSheet({
                                     ?.guardianName ?? '家長'
                                 }）`
                               : '本人或既有家屬'}
-                            於主畫面「提醒」點選核准。
+                            於首頁「待您確認提醒」點選核准。
                           </p>
                         ) : (
                           <AccessibleButton
@@ -817,7 +855,7 @@ export default function AddOrLinkCareeSheet({
                       </div>
                     )}
 
-                    <label className="flex items-start gap-2 pt-1 text-[11px] text-[#6E391E] cursor-pointer">
+                    <label className="flex items-start gap-2.5 pt-1 min-h-[44px] py-2 text-xs text-[#6E391E] cursor-pointer">
                       <input
                         type="checkbox"
                         checked={confirmDifferentPerson}
@@ -851,8 +889,8 @@ export default function AddOrLinkCareeSheet({
                 className="w-full rounded-xl border border-[#D9D0C3] bg-[#FFFEFC] px-3.5 min-h-[46px] text-sm text-[#24313C]"
                 required
               />
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-[11px] font-semibold text-[#5B6874]">
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span className="text-xs font-semibold text-[#5B6874]">
                   快速帶入行政區：
                 </span>
                 {TAIPEI_DISTRICTS.slice(0, 6).map((dist) => (
@@ -860,14 +898,20 @@ export default function AddOrLinkCareeSheet({
                     key={dist}
                     type="button"
                     onClick={() => setNewAddress(`${dist}`)}
-                    className="rounded-lg border border-[#E2D8C7] bg-[#FAF7F2] hover:bg-[#EDF3F7] px-2 py-0.5 text-[11px] font-bold text-[#4A5763]"
+                    className="rounded-xl border border-[#E2D8C7] bg-[#FAF7F2] hover:bg-[#EDF3F7] px-3 min-h-[44px] text-xs font-bold text-[#4A5763]"
                   >
                     {dist.replace('台北市', '')}
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-[#4A6B82]">
-                已辨識區域：<strong className="font-bold">{detectedDistrict}</strong>（切至此成員時，慢箋／藥局將自動於地圖比對鄰近合作藥局）
+              <p className="text-xs text-[#4A6B82]">
+                {detectedDistrict ? (
+                  <>
+                    已辨識區域：<strong className="font-bold">{detectedDistrict}</strong>（切至此成員時，藥局地圖會自動比對鄰近合作藥局）
+                  </>
+                ) : (
+                  '輸入地址或點選上方行政區，即可自動比對鄰近合作藥局。'
+                )}
               </p>
             </div>
 
@@ -884,8 +928,8 @@ export default function AddOrLinkCareeSheet({
             ) : selectedCategory === 'ADULT' ? (
               <div className="rounded-2xl border border-[#C9D8E3] bg-[#EDF3F7]/70 p-3.5 space-y-2">
                 <p className="text-xs font-bold text-[#24313C]">自述資料確認模式</p>
-                <div className="flex flex-col gap-2 text-xs text-[#3C4A56]">
-                  <label className="flex items-center gap-2 cursor-pointer">
+                <div className="flex flex-col gap-1 text-xs text-[#3C4A56]">
+                  <label className="flex items-center gap-2.5 min-h-[44px] py-1.5 cursor-pointer">
                     <input
                       type="radio"
                       name="mgmtMode"
@@ -896,7 +940,7 @@ export default function AddOrLinkCareeSheet({
                     />
                     <span>須本人確認（家屬修改自述病史／過敏史時送交本人確認）</span>
                   </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
+                  <label className="flex items-center gap-2.5 min-h-[44px] py-1.5 cursor-pointer">
                     <input
                       type="radio"
                       name="mgmtMode"
@@ -908,7 +952,7 @@ export default function AddOrLinkCareeSheet({
                 </div>
               </div>
             ) : (
-              <label className="flex items-start gap-2.5 rounded-2xl border border-[#E5D3A3] bg-[#FBF5E4] p-3.5 text-xs text-[#5E4314] cursor-pointer">
+              <label className="flex items-start gap-2.5 min-h-[44px] rounded-2xl border border-[#E5D3A3] bg-[#FBF5E4] p-3.5 text-xs text-[#5E4314] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={newGuardianChecked}

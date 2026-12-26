@@ -11,14 +11,17 @@ import {
 } from 'lucide-react';
 import { AccessibleButton } from './ui/AccessiblePrimitives';
 import {
-  getVoiceRecorderSupportIssue,
-  IN_APP_BROWSER_ERROR_MESSAGE,
+  getDetailedVoiceSupportIssue,
+  getInAppBrowserErrorMessage,
+  isInAppBrowserUserAgent,
   isPermissionOrInAppError,
+  MIC_PERMISSION_DENIED_MESSAGE,
   MIN_RECORDED_AUDIO_BYTES,
   NO_SPEECH_ERROR_MESSAGE,
   pickSupportedRecorderMimeType,
   SHORT_AUDIO_ERROR_MESSAGE,
   stripAudioMimeCodecs,
+  VOICE_TIMEOUT_MESSAGE,
 } from '@/lib/voice-browser';
 import { NO_API_KEY_MESSAGE } from '@/lib/types';
 
@@ -116,7 +119,7 @@ export default function VoiceRecorderControl({
     if (typeof window === 'undefined' || typeof navigator === 'undefined') {
       return null;
     }
-    const issue = getVoiceRecorderSupportIssue({
+    const issue = getDetailedVoiceSupportIssue({
       userAgent: navigator.userAgent || '',
       hasMediaDevices: Boolean(navigator.mediaDevices?.getUserMedia),
       hasMediaRecorder: typeof MediaRecorder !== 'undefined',
@@ -276,7 +279,7 @@ export default function VoiceRecorderControl({
         const isAbort =
           err instanceof DOMException && err.name === 'AbortError';
         const msg = isAbort
-          ? `${NO_SPEECH_ERROR_MESSAGE}（辨識逾時，可點「重新轉寫」再試一次）`
+          ? VOICE_TIMEOUT_MESSAGE
           : '語音轉文字連線異常，請確認網路後點「重新轉寫」或改以文字輸入。';
         setError(msg);
         setCanRetryTranscribe(true);
@@ -424,8 +427,10 @@ export default function VoiceRecorderControl({
       startTimer();
     } catch (err) {
       releaseMicrophoneTracks();
-      if (isPermissionOrInAppError(err, ua)) {
-        setError(IN_APP_BROWSER_ERROR_MESSAGE);
+      if (isInAppBrowserUserAgent(ua)) {
+        setError(getInAppBrowserErrorMessage(ua));
+      } else if (isPermissionOrInAppError(err, ua)) {
+        setError(MIC_PERMISSION_DENIED_MESSAGE);
       } else {
         setError(
           '無法啟用麥克風錄音，請確認裝置麥克風權限，或直接使用下方文字輸入。'

@@ -69,7 +69,7 @@ export default function AddVisitScheduleModal({
   const [schedSlot, setSchedSlot] = useState<'MORNING' | 'AFTERNOON' | 'EVENING'>(
     'MORNING'
   );
-  const [schedHospital, setSchedHospital] = useState('台大醫院');
+  const [schedHospital, setSchedHospital] = useState('');
   const [schedDeptOption, setSchedDeptOption] = useState<string>(defaultDept);
   const [schedDeptCustom, setSchedDeptCustom] = useState('');
   const schedDept =
@@ -141,8 +141,14 @@ export default function AddVisitScheduleModal({
       <form onSubmit={handleSave} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label className="text-sm font-bold text-[#3C4A56]">看診日期</label>
+            <label
+              htmlFor="add-visit-date"
+              className="text-sm font-bold text-[#3C4A56]"
+            >
+              看診日期
+            </label>
             <input
+              id="add-visit-date"
               type="date"
               required
               value={schedDate}
@@ -155,8 +161,14 @@ export default function AddVisitScheduleModal({
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-bold text-[#3C4A56]">看診時段</label>
+            <label
+              htmlFor="add-visit-slot"
+              className="text-sm font-bold text-[#3C4A56]"
+            >
+              看診時段
+            </label>
             <select
+              id="add-visit-slot"
               value={schedSlot}
               onChange={(e) => {
                 setSchedSlot(e.target.value as 'MORNING' | 'AFTERNOON' | 'EVENING');
@@ -174,10 +186,14 @@ export default function AddVisitScheduleModal({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label className="text-sm font-bold text-[#3C4A56]">
+            <label
+              htmlFor="add-visit-hospital"
+              className="text-sm font-bold text-[#3C4A56]"
+            >
               醫院／診所（選填）
             </label>
             <input
+              id="add-visit-hospital"
               type="text"
               value={schedHospital}
               onChange={(e) => setSchedHospital(e.target.value)}
@@ -186,8 +202,14 @@ export default function AddVisitScheduleModal({
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-bold text-[#3C4A56]">科別（選填）</label>
+            <label
+              htmlFor="add-visit-dept"
+              className="text-sm font-bold text-[#3C4A56]"
+            >
+              科別（選填）
+            </label>
             <select
+              id="add-visit-dept"
               value={schedDeptOption}
               onChange={(e) => setSchedDeptOption(e.target.value)}
               className="w-full rounded-xl border border-[#D9D0C3] bg-[#FFFEFC] px-3.5 min-h-[48px] text-[15px]"
@@ -213,8 +235,14 @@ export default function AddVisitScheduleModal({
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-sm font-bold text-[#3C4A56]">指定陪診人</label>
+          <label
+            htmlFor="add-visit-companion"
+            className="text-sm font-bold text-[#3C4A56]"
+          >
+            指定陪診人
+          </label>
           <select
+            id="add-visit-companion"
             value={schedCompanionId}
             onChange={(e) => {
               setSchedCompanionId(e.target.value);
@@ -255,7 +283,7 @@ export default function AddVisitScheduleModal({
                 </li>
               )}
             </ul>
-            <label className="flex items-center gap-2.5 pt-1 cursor-pointer font-bold">
+            <label className="flex items-center gap-2.5 pt-1 min-h-[44px] py-1.5 cursor-pointer font-bold">
               <input
                 type="checkbox"
                 checked={confirmOverrideWarning}

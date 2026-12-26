@@ -190,7 +190,14 @@ export default function CareCompanionApp() {
   );
   const [simulatedWeakNet, setSimulatedWeakNet] = useState(false);
   const [syncingQueue, setSyncingQueue] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    tone: 'mist' | 'apricot' | 'rose';
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [visitPreVisitJumpId, setVisitPreVisitJumpId] = useState<string | null>(
+    null
+  );
 
   // Bottom Sheets & Interactive Helpers
   const [showCareePickerSheet, setShowCareePickerSheet] = useState(false);
@@ -223,11 +230,26 @@ export default function CareCompanionApp() {
 
   const isOffline = browserOffline || simulatedWeakNet;
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    window.setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 4200);
+  const showToast = useCallback(
+    (msg: string, tone: 'mist' | 'apricot' | 'rose' = 'mist') => {
+      setToast({ message: msg, tone });
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast((prev) => (prev?.message === msg ? null : prev));
+        toastTimerRef.current = null;
+      }, tone === 'rose' ? 6000 : 4200);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   const handleNavigateTab = useCallback(
@@ -901,8 +923,8 @@ export default function CareCompanionApp() {
           ? `已建立本人健康檔案「${created.nickname}」${created.isSeniorTagged ? '（長者註記）' : ''}`
           : `已建立被照護者檔案「${created.nickname}」${created.isSeniorTagged ? '（長者註記）' : ''}`,
         body: isSelf
-          ? `由 ${currentUser.displayName} 建立本人檔案（自管直接生效），專屬家庭照護邀請碼為 ${created.careeLinkCode}，日後亦可分享給家人協作。`
-          : `由 ${currentUser.displayName} 建檔完成，專屬家庭照護邀請碼為 ${created.careeLinkCode}，可分享給其他家人共用同一份檔案。`,
+          ? `由 ${currentUser.displayName} 建立本人檔案（自管直接生效），專屬單人共用碼為 ${created.careeLinkCode}，日後亦可分享給家人協作。`
+          : `由 ${currentUser.displayName} 建檔完成，專屬單人共用碼為 ${created.careeLinkCode}，可分享給其他家人共用同一份檔案。`,
         createdAt: nowIso,
         read: false,
         targetTab: 'home',
@@ -911,8 +933,8 @@ export default function CareCompanionApp() {
     ]);
     showToast(
       isSelf
-        ? `已建立「${created.nickname}（本人）」健康檔案${created.isSeniorTagged ? '（滿 65 歲已自動加上長者註記）' : ''}！專屬邀請碼：${created.careeLinkCode}`
-        : `已建立「${created.nickname}」檔案${created.isSeniorTagged ? '（滿 65 歲已自動加上長者註記）' : ''}！家庭邀請碼：${created.careeLinkCode}`
+        ? `已建立「${created.nickname}（本人）」健康檔案${created.isSeniorTagged ? '（滿 65 歲已自動加上長者註記）' : ''}！單人共用碼：${created.careeLinkCode}`
+        : `已建立「${created.nickname}」檔案${created.isSeniorTagged ? '（滿 65 歲已自動加上長者註記）' : ''}！單人共用碼：${created.careeLinkCode}`
     );
   };
 
@@ -940,7 +962,7 @@ export default function CareCompanionApp() {
         careeId,
         category: 'CAREE_UNLINKED',
         title: `${currentUser.displayName} 已退出「${target.nickname}」的照護追蹤`,
-        body: `${currentUser.displayName} 已解除綁定此被照護者，其他家人的歷史紀錄不受影響；日後可透過邀請碼（${target.careeLinkCode}）或身分比對重新串連。`,
+        body: `${currentUser.displayName} 已解除綁定此被照護者，其他家人的歷史紀錄不受影響；日後可透過單人共用碼（${target.careeLinkCode}）或身分比對重新串連。`,
         createdAt: nowIso,
         read: false,
         targetTab: 'activity',
@@ -953,7 +975,7 @@ export default function CareCompanionApp() {
     setSelectedVisitId(null);
     setManagingCareeId(null);
     showToast(
-      `已取消追蹤「${target.nickname}」，您將不再看到先前紀錄。日後可透過邀請碼或重新建檔身分比對串連復原。`
+      `已取消追蹤「${target.nickname}」，您將不再看到先前紀錄。日後可透過單人共用碼或重新建檔身分比對串連復原。`
     );
   };
 
@@ -968,7 +990,7 @@ export default function CareCompanionApp() {
     if (target.careeLinkCode.toUpperCase() !== inviteCode.trim().toUpperCase()) {
       return {
         ok: false,
-        message: '邀請碼不符，請向已建檔家人或法定代理人確認正確代碼。',
+        message: '單人共用碼不符，請向已建檔家人或法定代理人確認正確代碼。',
       };
     }
 
@@ -995,7 +1017,7 @@ export default function CareCompanionApp() {
         id: createEntityId('notif'),
         careeId,
         category: 'CAREE_LINKED',
-        title: `${currentUser.displayName} 已透過邀請碼串連加入「${target.nickname}」`,
+        title: `${currentUser.displayName} 已透過單人共用碼串連加入「${target.nickname}」`,
         body: `已確認為同一位被照護者（${target.displayName}）並同步歷史日常紀錄、看診摘要與慢箋排程。`,
         createdAt: nowIso,
         read: false,
@@ -1052,14 +1074,14 @@ export default function CareCompanionApp() {
         careeId,
         category: 'CAREE_LINK_REQUESTED',
         title: `${currentUser.displayName} 申請串連「${target.nickname}」家庭檔案`,
-        body: `待 ${approverLabel} 於主畫面「提醒」確認核准後，即可共享同一份健康照護紀錄。`,
+        body: `待 ${approverLabel} 於首頁「待您確認提醒」核准後，即可共享同一份健康照護紀錄。`,
         createdAt: nowIso,
         read: false,
         targetTab: 'home',
       },
       ...prev,
     ]);
-    showToast(`已送出串連申請給${approverLabel}，對方於主畫面「提醒」核准後即可共用檔案！`);
+    showToast(`已送出串連申請給${approverLabel}，對方於首頁「待您確認提醒」核准後即可共用檔案！`);
   };
 
   const handleRespondCareeLinkRequest = (
@@ -1192,14 +1214,14 @@ export default function CareCompanionApp() {
           careeId,
           category: 'SELF_CONFIRM_REQUEST',
           title: `${target?.nickname ?? '成員'}自述資料已送交本人確認`,
-          body: `${currentUser.displayName} 已送出病史與過敏史修改草稿，將於 ${target?.nickname ?? '本人'} 主畫面「提醒」顯示確認項目。`,
+          body: `${currentUser.displayName} 已送出病史與過敏史修改草稿，將於 ${target?.nickname ?? '本人'} 首頁「待您確認提醒」顯示確認項目。`,
           createdAt: nowIso,
           read: false,
           targetTab: 'home',
         },
         ...prev,
       ]);
-      showToast('已送交本人確認，將於本人主畫面「提醒」跳出確認卡。');
+      showToast('已送交本人確認，將於本人首頁「待您確認提醒」跳出確認卡。');
     } else {
       setNotifications((prev) => [
         {
@@ -1414,7 +1436,10 @@ export default function CareCompanionApp() {
     }
 
     const targetCaree = carees.find((c) => c.careeId === targetVisit.careeId);
-    setNotifications((prev) => [
+    const cleanedNotifications = notificationsRef.current.filter(
+      (n) => n.targetVisitId !== visitId
+    );
+    const nextNotifications: FamilyNotification[] = [
       {
         id: createEntityId('notif'),
         careeId: targetVisit.careeId,
@@ -1428,8 +1453,10 @@ export default function CareCompanionApp() {
         read: false,
         targetTab: 'activity',
       },
-      ...prev,
-    ]);
+      ...cleanedNotifications,
+    ];
+    notificationsRef.current = nextNotifications;
+    setNotifications(nextNotifications);
     showToast(
       `已取消 ${targetVisit.scheduledDate.replaceAll('-', '/')} ${targetVisit.hospitalName} 看診行程。`
     );
@@ -1473,7 +1500,7 @@ export default function CareCompanionApp() {
         body: `${currentUser.displayName} 已完成 ${visit.scheduledDate.replaceAll(
           '-',
           '/'
-        )} 診前準備與醫師提問清單（共 ${visit.doctorQuestions.length} 項），月曆已轉為黃燈並同步至「看診當日」。`,
+        )} 診前準備與醫師提問清單（共 ${visit.doctorQuestions.length} 項），已更新為行前就緒狀態。`,
         createdAt: new Date().toISOString(),
         read: false,
         targetTab: 'clinic-care',
@@ -1482,7 +1509,7 @@ export default function CareCompanionApp() {
       },
       ...prev,
     ]);
-    showToast('已標記行前就緒（月曆轉為黃燈）！提問清單已同步至「看診當日」。');
+    showToast('已標記行前就緒！提問清單已同步儲存至看診頁。');
   };
 
   const handlePublishSummary = (
@@ -1792,7 +1819,7 @@ export default function CareCompanionApp() {
               >
                 <span className="inline-flex items-center gap-2.5 min-w-0">
                   <UserCog className="h-5 w-5 text-[#2A9D8F] shrink-0" />
-                  <span className="truncate">管理成員與邀請碼</span>
+                  <span className="truncate">管理成員與單人共用碼</span>
                 </span>
                 <span className="text-xs font-bold shrink-0 text-[#1F7A6F]">
                   管理
@@ -2070,7 +2097,7 @@ export default function CareCompanionApp() {
                     <button
                       type="button"
                       onClick={() => setSimulatedWeakNet(false)}
-                      className="font-bold text-[#1F7A6F] underline"
+                      className="min-h-[44px] px-2 font-bold text-[#1F7A6F] underline"
                     >
                       恢復網路
                     </button>
@@ -2079,7 +2106,7 @@ export default function CareCompanionApp() {
                     <button
                       type="button"
                       onClick={flushOfflineQueue}
-                      className="inline-flex items-center gap-1 font-bold text-[#1F7A6F] underline"
+                      className="inline-flex items-center gap-1 min-h-[44px] px-2 font-bold text-[#1F7A6F] underline"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${
@@ -2090,23 +2117,6 @@ export default function CareCompanionApp() {
                     </button>
                   )}
                 </div>
-              </div>
-            )}
-
-            {/* Toast Feedback */}
-            {toastMessage && (
-              <div
-                role="status"
-                className="rounded-2xl border border-[#BBE5DF] bg-[#EBF8F6] px-3.5 py-2.5 text-xs font-semibold text-[#1F7A6F] flex items-center justify-between gap-2"
-              >
-                <span className="leading-relaxed">{toastMessage}</span>
-                <button
-                  type="button"
-                  onClick={() => setToastMessage(null)}
-                  className="text-xs font-bold text-[#1F7A6F] hover:underline shrink-0"
-                >
-                  關閉
-                </button>
               </div>
             )}
 
@@ -2121,7 +2131,7 @@ export default function CareCompanionApp() {
                     尚未建立或追蹤任何健康檔案
                   </h1>
                   <p className="text-xs sm:text-sm text-[#6B7280] leading-relaxed">
-                    您可以立即建立「我自己（本人）」、成年家人或未成年兒童的健康檔案，或透過「輸入家庭邀請碼」串連既有的家庭紀錄。
+                    您可以立即建立「我自己（本人）」、成年家人或未成年兒童的健康檔案，或透過「輸入單人共用碼」串連既有的家人紀錄。
                   </p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2.5 justify-center max-w-md mx-auto pt-1">
@@ -2149,7 +2159,7 @@ export default function CareCompanionApp() {
                     }}
                   >
                     <KeyRound className="h-4 w-4" />
-                    <span>輸入邀請碼串連</span>
+                    <span>輸入共用碼串連</span>
                   </AccessibleButton>
                 </div>
               </AccessibleCard>
@@ -2165,6 +2175,7 @@ export default function CareCompanionApp() {
                   {normalizedMainTab === 'home' &&
                     (activeHomeVisit ? (
                       <VisitsTab
+                        key={`${activeHomeVisit.visitId}-${visitPreVisitJumpId === activeHomeVisit.visitId ? 'pre' : 'main'}`}
                         activeCaree={currentCaree}
                         currentUser={currentUser}
                         caregivers={allCaregivers.filter(
@@ -2173,7 +2184,13 @@ export default function CareCompanionApp() {
                         observations={observations}
                         visits={visits}
                         selectedVisitId={activeHomeVisit.visitId}
-                        onBackToHome={() => setSelectedVisitId(null)}
+                        initialPreVisitExpanded={
+                          visitPreVisitJumpId === activeHomeVisit.visitId
+                        }
+                        onBackToHome={() => {
+                          setVisitPreVisitJumpId(null);
+                          setSelectedVisitId(null);
+                        }}
                         todayDate={simulatedToday}
                         isOffline={isOffline}
                         elderMode={elderMode}
@@ -2260,11 +2277,28 @@ export default function CareCompanionApp() {
                       elderMode={elderMode}
                       onMarkRead={handleMarkNotificationRead}
                       onMarkAllRead={handleMarkAllNotificationsRead}
-                      onNavigateRecord={({ careeId, tab, visitId }) => {
+                      onNavigateRecord={({ careeId, tab, visitId, clinicSubTab }) => {
                         setActiveCareeId(careeId);
                         if (visitId) {
+                          const exists = visitsRef.current.some(
+                            (v) => v.visitId === visitId && v.careeId === careeId
+                          );
+                          if (!exists) {
+                            showToast('該筆看診紀錄可能已取消或刪除。', 'apricot');
+                            return;
+                          }
+                          setVisitPreVisitJumpId(
+                            clinicSubTab === 'pre-visit' || clinicSubTab === 'visit-day'
+                              ? visitId
+                              : null
+                          );
                           setSelectedVisitId(visitId);
                           setActiveTab('home');
+                          setPharmacyHelperOpen(false);
+                          return;
+                        }
+                        if (tab === 'activity') {
+                          setActiveTab('activity');
                           setPharmacyHelperOpen(false);
                           return;
                         }
@@ -2351,7 +2385,33 @@ export default function CareCompanionApp() {
           </div>
         </main>
 
-        {/* 4. Simplified 3-Tab Bottom Navigation Bar */}
+        {/* 3.5 Fixed Floating Toast above BottomTabBar (never hidden by scroll) */}
+        {toast && (
+          <div
+            role={toast.tone === 'rose' ? 'alert' : 'status'}
+            aria-live="polite"
+            className={`absolute bottom-[86px] md:bottom-[94px] left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-50 rounded-2xl border px-3.5 py-2 text-xs sm:text-sm font-semibold shadow-lg flex items-center justify-between gap-2 ${
+              toast.tone === 'rose'
+                ? 'border-[#F5C6C6] bg-[#FDF2F2] text-[#C53030]'
+                : toast.tone === 'apricot'
+                  ? 'border-[#F6D5BE] bg-[#FFF4EC] text-[#C05621]'
+                  : 'border-[#BBE5DF] bg-[#EBF8F6] text-[#1F7A6F]'
+            }`}
+          >
+            <span className="leading-relaxed min-w-0 break-words">
+              {toast.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="min-h-[44px] px-2 text-xs font-extrabold hover:underline shrink-0"
+            >
+              關閉
+            </button>
+          </div>
+        )}
+
+        {/* 4. Simplified 4-Tab Bottom Navigation Bar */}
         <BottomTabBar
           activeTab={normalizedMainTab}
           elderMode={elderMode}
@@ -2390,6 +2450,10 @@ export default function CareCompanionApp() {
                     'SELF_CONFIRM_REQUIRED' &&
                   c.selfReportedProfile.confirmationStatus ===
                     'PENDING_CONFIRMATION';
+                const careeUnreadCount = countUnreadFamilyNotifications(
+                  visibleNotifications,
+                  c.careeId
+                );
                 const roleLabel = isSelfProfile
                   ? '本人'
                   : c.isSeniorTagged
@@ -2413,11 +2477,18 @@ export default function CareCompanionApp() {
                     }`}
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-base font-extrabold break-words whitespace-normal leading-snug">
-                        {c.nickname}
-                        <span className="ml-2 text-xs font-semibold text-[#6B7280]">
-                          {roleLabel}
+                      <p className="text-base font-extrabold break-words whitespace-normal leading-snug flex flex-wrap items-center gap-2">
+                        <span>
+                          {c.nickname}
+                          <span className="ml-2 text-xs font-semibold text-[#6B7280]">
+                            {roleLabel}
+                          </span>
                         </span>
+                        {careeUnreadCount > 0 && (
+                          <span className="rounded-full bg-[#E07A38] text-white text-xs font-bold px-2 py-0.5 tabular-nums">
+                            {careeUnreadCount} 則未讀
+                          </span>
+                        )}
                       </p>
                       {pendingSelf && (
                         <p className="text-xs font-bold text-[#E07A38] break-words whitespace-normal">
@@ -2482,7 +2553,7 @@ export default function CareCompanionApp() {
                     }}
                   >
                     <UserCog className="h-4 w-4 text-[#2A9D8F] shrink-0" />
-                    <span>管理成員與邀請碼</span>
+                    <span>管理成員與單人共用碼</span>
                   </AccessibleButton>
                 </div>
               )}

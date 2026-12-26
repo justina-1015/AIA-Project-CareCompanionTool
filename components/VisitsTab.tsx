@@ -71,6 +71,7 @@ interface VisitsTabProps {
   observations: DailyObservation[];
   visits: VisitSchedule[];
   selectedVisitId: string | null;
+  initialPreVisitExpanded?: boolean;
   viewMode?: 'calendar' | 'detail';
   onChangeViewMode?: (view: 'calendar' | 'detail') => void;
   mode?: ClinicSubTab;
@@ -110,6 +111,7 @@ export default function VisitsTab({
   observations,
   visits,
   selectedVisitId,
+  initialPreVisitExpanded = false,
   onBackToHome,
   todayDate,
   isOffline,
@@ -136,10 +138,13 @@ export default function VisitsTab({
     null;
 
   // Collapsible sections (COLLAPSED BY DEFAULT to keep Start Recording above the fold)
-  const [preVisitExpanded, setPreVisitExpanded] = useState(false);
+  const [preVisitExpanded, setPreVisitExpanded] = useState(
+    initialPreVisitExpanded
+  );
   const [allergyExpanded, setAllergyExpanded] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [showLeaveDraftConfirm, setShowLeaveDraftConfirm] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -468,6 +473,10 @@ export default function VisitsTab({
     slot: 'MORNING' | 'AFTERNOON' | 'EVENING'
   ) => {
     if (!targetVisit.postVisitSummary) return;
+    if (!dateStr.trim()) {
+      setPostVisitError('請先選擇下次回診日期後再點擊確認。');
+      return;
+    }
 
     const newVisit: VisitSchedule = {
       visitId: createEntityId('visit-next'),
@@ -665,7 +674,6 @@ export default function VisitsTab({
     setPreVisitError(null);
     setPreVisitNoApiNotice(null);
     setRefining(true);
-    setRefineInput('');
 
     try {
       const res = await fetch('/api/v1/visits/questions/refine', {
@@ -701,6 +709,7 @@ export default function VisitsTab({
         return;
       }
 
+      setRefineInput('');
       const refinedQuestions = data.questions;
       const replyMessage = data.replyMessage ?? '已為您更新醫師詢問清單。';
       onUpdateVisit(activeVisit.visitId, (v) => ({
@@ -857,15 +866,28 @@ export default function VisitsTab({
     profile.foodAllergies
   );
 
+  const hasUnsavedDraft =
+    isEditingSummary ||
+    (Boolean(manualTranscript.trim() || recordedAudio) &&
+      activeVisit?.postVisitSummary?.publishStatus !== 'PUBLISHED');
+
+  const handleBackClick = () => {
+    if (hasUnsavedDraft) {
+      setShowLeaveDraftConfirm(true);
+      return;
+    }
+    onBackToHome();
+  };
+
   return (
-    <div className="space-y-5 pb-[calc(6rem+env(safe-area-inset-bottom))]">
+    <div className="space-y-5 pb-6">
       {/* Flattened Top Bar + Visit Heading + 1-Line Collapsible Allergy Bar (Directly on Cream Canvas) */}
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             data-testid="visit-back-home-btn"
-            onClick={onBackToHome}
+            onClick={handleBackClick}
             className="inline-flex items-center gap-1.5 -ml-2 px-2.5 min-h-[44px] rounded-xl text-sm font-bold text-[#1F7A6F] hover:bg-[#EBF8F6] transition-colors"
           >
             <ArrowLeft className="h-4 w-4 shrink-0" />
@@ -1032,19 +1054,37 @@ export default function VisitsTab({
         const step2Done = Boolean(summary);
         const step3Done = summary?.publishStatus === 'PUBLISHED';
         const steps = [
-          { num: '1', label: '錄音／輸入', done: step1Done, active: !step2Done },
-          { num: '2', label: '確認重點', done: step2Done, active: step2Done && !step3Done },
-          { num: '3', label: '分享家人', done: step3Done, active: step3Done },
+          {
+            num: '1',
+            shortLabel: '記錄',
+            fullLabel: '錄音／輸入',
+            done: step1Done,
+            active: !step1Done,
+          },
+          {
+            num: '2',
+            shortLabel: '確認',
+            fullLabel: '確認重點',
+            done: step2Done,
+            active: step1Done && !step2Done,
+          },
+          {
+            num: '3',
+            shortLabel: '分享',
+            fullLabel: '分享家人',
+            done: step3Done,
+            active: step2Done && !step3Done,
+          },
         ];
         return (
           <div
             aria-label="紀錄看診結果步驟進度"
-            className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F5EDE4] p-2 border border-[#EFE6DD]"
+            className="grid grid-cols-3 gap-1.5 sm:gap-2 rounded-2xl bg-[#F5EDE4] p-1.5 sm:p-2 border border-[#EFE6DD]"
           >
             {steps.map((s) => (
               <div
                 key={s.num}
-                className={`rounded-xl px-2 py-2 flex items-center justify-center gap-1.5 text-xs sm:text-sm font-extrabold transition-colors ${
+                className={`rounded-xl px-1.5 sm:px-2 py-2 flex items-center justify-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-extrabold transition-colors ${
                   s.done
                     ? 'bg-[#EBF8F6] text-[#1F7A6F] border border-[#BBE5DF]'
                     : s.active
@@ -1053,7 +1093,7 @@ export default function VisitsTab({
                 }`}
               >
                 <span
-                  className={`h-5 w-5 rounded-full text-[11px] flex items-center justify-center shrink-0 font-mono ${
+                  className={`h-5 w-5 rounded-full text-xs flex items-center justify-center shrink-0 font-mono ${
                     s.done
                       ? 'bg-[#2A9D8F] text-white'
                       : s.active
@@ -1063,7 +1103,8 @@ export default function VisitsTab({
                 >
                   {s.done ? '✓' : s.num}
                 </span>
-                <span className="truncate">{s.label}</span>
+                <span className="sm:hidden whitespace-nowrap">{s.shortLabel}</span>
+                <span className="hidden sm:inline truncate">{s.fullLabel}</span>
               </div>
             ))}
           </div>
@@ -1146,11 +1187,15 @@ export default function VisitsTab({
         </div>
 
         <div className="space-y-2.5">
-          <label className="text-sm font-bold text-[#2B2D42] block">
+          <label
+            htmlFor="visit-manual-transcript"
+            className="text-sm font-bold text-[#2B2D42] block"
+          >
             文字補充或醫師交代
           </label>
 
           <textarea
+            id="visit-manual-transcript"
             value={manualTranscript}
             onChange={(e) => setManualTranscript(e.target.value)}
             rows={3}
@@ -1169,7 +1214,7 @@ export default function VisitsTab({
               <span>{photoFileName ? '更換照片' : '附加單據照片'}</span>
               <input
                 type="file"
-                accept="image/jpeg,image/png"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={handlePhotoUpload}
                 className="hidden"
               />
@@ -1201,7 +1246,7 @@ export default function VisitsTab({
           fullWidth
           elderMode={elderMode}
           onClick={() => void handleConvertSummary()}
-          disabled={voicePipelineBusy}
+          disabled={voicePipelineBusy || isEditingSummary}
         >
           {convertingSummary ? (
             <Loader2 className="h-5 w-5 animate-spin shrink-0" />
@@ -1209,13 +1254,15 @@ export default function VisitsTab({
             <Sparkles className="h-5 w-5 shrink-0" />
           )}
           <span>
-            {convertingSummary
-              ? 'AI 整理重點中...'
-              : isVoiceTranscribing
-                ? '語音轉文字中...'
-                : summary
-                  ? '重新整理看診重點'
-                  : '用 AI 整理看診重點'}
+            {isEditingSummary
+              ? '請先儲存或取消步驟 2 的編輯'
+              : convertingSummary
+                ? 'AI 整理重點中...'
+                : isVoiceTranscribing
+                  ? '語音轉文字中...'
+                  : summary
+                    ? '重新整理看診重點'
+                    : '用 AI 整理看診重點'}
           </span>
         </AccessibleButton>
       </AccessibleCard>
@@ -1260,6 +1307,34 @@ export default function VisitsTab({
                       <p className="font-bold text-[#2B2D42] break-words whitespace-normal">
                         已標記本次就診「暫無下次回診安排」。
                       </p>
+                    ) : det.resolvedStatus === 'DEFERRED' ? (
+                      <div className="space-y-2">
+                        <p className="font-bold text-[#2B2D42] break-words whitespace-normal">
+                          已標記「稍後補登」，需要時可隨時回來補填下次回診日。
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateVisit(activeVisit.visitId, (v) =>
+                              v.postVisitSummary
+                                ? {
+                                    ...v,
+                                    postVisitSummary: {
+                                      ...v.postVisitSummary,
+                                      nextVisitDetection: {
+                                        ...v.postVisitSummary.nextVisitDetection,
+                                        resolvedStatus: 'UNRESOLVED',
+                                      },
+                                    },
+                                  }
+                                : v
+                            )
+                          }
+                          className="inline-flex items-center justify-center rounded-xl border border-[#F6D5BE] bg-[#FFFFFF] hover:bg-[#FFEAD9] px-3.5 min-h-[44px] text-sm font-bold text-[#C05621] transition-colors"
+                        >
+                          立即補登回診日
+                        </button>
+                      </div>
                     ) : det.detected && det.candidateDate ? (
                       <>
                         <p className="font-extrabold text-[#C05621] break-words whitespace-normal">
@@ -1360,10 +1435,14 @@ export default function VisitsTab({
                   編輯看診重點（每行一點，由 {currentUser.displayName} 編修）
                 </p>
                 <div className="space-y-1.5">
-                  <label className="text-sm font-bold text-[#1F7A6F]">
+                  <label
+                    htmlFor="visit-edit-highlights"
+                    className="text-sm font-bold text-[#1F7A6F]"
+                  >
                     就診重點
                   </label>
                   <textarea
+                    id="visit-edit-highlights"
                     value={editHighlightsText}
                     onChange={(e) => setEditHighlightsText(e.target.value)}
                     rows={3}
@@ -1371,10 +1450,14 @@ export default function VisitsTab({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-sm font-bold text-[#1F7A6F]">
+                  <label
+                    htmlFor="visit-edit-instructions"
+                    className="text-sm font-bold text-[#1F7A6F]"
+                  >
                     醫師交代事項
                   </label>
                   <textarea
+                    id="visit-edit-instructions"
                     value={editInstructionsText}
                     onChange={(e) => setEditInstructionsText(e.target.value)}
                     rows={3}
@@ -1382,10 +1465,14 @@ export default function VisitsTab({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-sm font-bold text-[#1F7A6F]">
+                  <label
+                    htmlFor="visit-edit-mednotes"
+                    className="text-sm font-bold text-[#1F7A6F]"
+                  >
                     後續領藥與追蹤提醒
                   </label>
                   <textarea
+                    id="visit-edit-mednotes"
                     value={editMedNotesText}
                     onChange={(e) => setEditMedNotesText(e.target.value)}
                     rows={2}
@@ -1558,7 +1645,7 @@ export default function VisitsTab({
                       key={prompt.promptKey}
                       className="rounded-2xl border border-[#EFE6DD] bg-[#FFFBF7] p-3.5 space-y-2"
                     >
-                      <label className="flex items-start gap-2.5 cursor-pointer">
+                      <label className="flex items-start gap-2.5 min-h-[44px] py-1.5 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={prompt.reviewed}
@@ -1665,7 +1752,7 @@ export default function VisitsTab({
                           key={q.questionId}
                           className="flex items-start justify-between gap-3 rounded-xl border border-[#BBE5DF] bg-[#FFFFFF] p-3.5 text-sm text-[#2B2D42]"
                         >
-                          <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+                          <label className="flex items-start gap-2.5 min-h-[44px] py-1.5 cursor-pointer flex-1 min-w-0">
                             <input
                               type="checkbox"
                               checked={Boolean(q.checked)}
@@ -1699,7 +1786,13 @@ export default function VisitsTab({
                   </ul>
                 )}
 
-                <div className="flex flex-col sm:flex-row gap-3">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAddManualQuestion();
+                  }}
+                  className="flex flex-col sm:flex-row gap-3"
+                >
                   <input
                     type="text"
                     value={manualQuestionInput}
@@ -1708,18 +1801,25 @@ export default function VisitsTab({
                     className="flex-1 min-w-0 rounded-xl border border-[#EFE6DD] bg-[#FFFFFF] px-3.5 min-h-[46px] text-sm text-[#2B2D42]"
                   />
                   <AccessibleButton
-                    type="button"
+                    type="submit"
                     variant="secondary"
                     elderMode={elderMode}
-                    onClick={handleAddManualQuestion}
                     disabled={!manualQuestionInput.trim()}
                     className="w-full sm:w-auto shrink-0"
                   >
                     新增
                   </AccessibleButton>
-                </div>
+                </form>
 
                 {/* Conversational Refinement */}
+                {preVisitError && (
+                  <AccessibleAlert
+                    tone="rose"
+                    onDismiss={() => setPreVisitError(null)}
+                  >
+                    {preVisitError}
+                  </AccessibleAlert>
+                )}
                 <form
                   onSubmit={handleRefineQuestions}
                   className="flex flex-col sm:flex-row gap-3 pt-1"
@@ -1772,7 +1872,7 @@ export default function VisitsTab({
                 ].map((item) => (
                   <label
                     key={item.key}
-                    className="flex items-start gap-3 rounded-xl p-2 cursor-pointer hover:bg-[#FFFFFF]/70 transition-colors text-sm"
+                    className="flex items-start gap-3 min-h-[44px] rounded-xl p-2.5 cursor-pointer hover:bg-[#FFFFFF]/70 transition-colors text-sm"
                   >
                     <input
                       type="checkbox"
@@ -1821,6 +1921,38 @@ export default function VisitsTab({
           )}
         </AccessibleCard>
       </section>
+
+      {/* Leave Unsaved Draft Confirmation Sheet */}
+      <AccessibleBottomSheet
+        open={showLeaveDraftConfirm}
+        title="尚有未儲存或未分享的內容"
+        subtitle="現在離開將遺失剛輸入或修改中的草稿"
+        onClose={() => setShowLeaveDraftConfirm(false)}
+      >
+        <div className="flex flex-col sm:flex-row gap-3 pt-1">
+          <AccessibleButton
+            type="button"
+            variant="danger"
+            elderMode={elderMode}
+            className="w-full sm:flex-1"
+            onClick={() => {
+              setShowLeaveDraftConfirm(false);
+              onBackToHome();
+            }}
+          >
+            確認離開
+          </AccessibleButton>
+          <AccessibleButton
+            type="button"
+            variant="secondary"
+            elderMode={elderMode}
+            className="w-full sm:w-auto"
+            onClick={() => setShowLeaveDraftConfirm(false)}
+          >
+            留下繼續編輯
+          </AccessibleButton>
+        </div>
+      </AccessibleBottomSheet>
 
       {/* Cancel / Delete Visit Confirmation Bottom Sheet */}
       <AccessibleBottomSheet

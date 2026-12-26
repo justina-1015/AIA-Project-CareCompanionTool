@@ -162,7 +162,10 @@ export default function HomeHubTab({
 
   // Calendar state supports controlled persistence from CareCompanionApp so adding/deleting visits stays synced in view
   const [localCalendarExpanded, setLocalCalendarExpanded] = useState(false);
-  const [showAllVisits, setShowAllVisits] = useState(false);
+  const [showAllVisitsCareeId, setShowAllVisitsCareeId] = useState<string | null>(
+    null
+  );
+  const showAllVisits = showAllVisitsCareeId === activeCaree.careeId;
   const [showAddRxModal, setShowAddRxModal] = useState(false);
   const [pendingDeleteVisit, setPendingDeleteVisit] =
     useState<VisitSchedule | null>(null);
@@ -330,7 +333,7 @@ export default function HomeHubTab({
   const selectedTotalCount =
     selectedDayVisits.length + selectedDayRefills.length;
 
-  const monthEventDates = useMemo(
+  const allMonthEventDates = useMemo(
     () =>
       Array.from(
         new Set(
@@ -343,9 +346,14 @@ export default function HomeHubTab({
             )
             .map((c) => c.dateStr)
         )
-      ).slice(0, 6),
+      ),
     [cells, visitsByDate, refillsByDate]
   );
+  const monthEventDates = useMemo(
+    () => allMonthEventDates.slice(0, 6),
+    [allMonthEventDates]
+  );
+  const extraMonthEventCount = Math.max(0, allMonthEventDates.length - 6);
 
   const handleShiftMonth = (delta: number) => {
     setMonthCursor(shiftYearMonth(viewYear, viewMonth, delta));
@@ -625,7 +633,7 @@ export default function HomeHubTab({
       {/* 頂部精簡日曆：預設「本週 7 天橫向日曆條」，可一鍵「展開整月 ▾」 */}
       {/* ================================================================= */}
       <section aria-label="照護日曆" data-testid="home-calendar-section">
-        <AccessibleCard className="p-3.5 sm:p-4 space-y-3">
+        <AccessibleCard className="p-2.5 sm:p-4 space-y-3">
           {/* 日曆標題列：左側年月（展開時附月切換），右側「展開整月 / 收合為本週」 */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             {calendarExpanded ? (
@@ -791,7 +799,9 @@ export default function HomeHubTab({
                           {hasCompletedMark && (
                             <CheckCircle2
                               aria-hidden="true"
-                              className="h-[11px] w-[11px] sm:h-3.5 sm:w-3.5 text-[#2A9D8F] shrink-0"
+                              className={`h-[11px] w-[11px] sm:h-3.5 sm:w-3.5 text-[#2A9D8F] shrink-0 ${
+                                hasVisit && showAvailablePillIcon ? 'hidden sm:block' : ''
+                              }`}
                             />
                           )}
                         </div>
@@ -850,6 +860,13 @@ export default function HomeHubTab({
                     className="h-3.5 w-3.5 text-[#2A9D8F] shrink-0"
                   />
                   <span>已領藥</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFFBF7] border border-[#EFE6DD] px-2 py-1 font-semibold text-[#6B7280] whitespace-nowrap">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block w-3.5 border-t-2 border-dashed border-[#D8CEC2]"
+                  />
+                  <span>待領區間</span>
                 </span>
               </div>
 
@@ -934,11 +951,11 @@ export default function HomeHubTab({
                             : 'border-transparent bg-[#FFFBF7]/60 text-[#7A7168]'
                       }`}
                     >
-                      <div className="flex items-center justify-between w-full leading-none px-0.5">
+                      <div className="flex items-center justify-center sm:justify-between w-full leading-none px-0.5">
                         <span
                           className={`font-mono text-xs font-extrabold tabular-nums week-strip-day ${
                             isToday
-                              ? 'text-[#E07A38]'
+                              ? 'inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#E07A38] text-white sm:h-auto sm:w-auto sm:bg-transparent sm:text-[#E07A38]'
                               : cell.inCurrentMonth
                                 ? 'text-[#2B2D42]'
                                 : 'text-[#7A7168]'
@@ -947,13 +964,13 @@ export default function HomeHubTab({
                           {cell.dayNumber}
                         </span>
                         {isToday && (
-                          <span className="text-[10px] font-extrabold text-[#E07A38] shrink-0">
+                          <span className="hidden sm:inline text-[10px] font-extrabold text-[#E07A38] shrink-0">
                             今
                           </span>
                         )}
                       </div>
 
-                      <div className="w-full space-y-0.5 px-[2px] sm:px-0.5 flex flex-col items-center">
+                      <div className="w-full space-y-0.5 px-[1px] sm:px-0.5 flex flex-col items-center">
                         {(hasVisit || showAvailablePillIcon || hasCompletedMark) && (
                           <div className="flex items-center justify-center gap-[2px] sm:gap-1 max-w-full">
                             {hasVisit && (
@@ -971,7 +988,9 @@ export default function HomeHubTab({
                             {hasCompletedMark && (
                               <CheckCircle2
                                 aria-hidden="true"
-                                className="h-[11px] w-[11px] sm:h-3.5 sm:w-3.5 text-[#2A9D8F] shrink-0"
+                                className={`h-[11px] w-[11px] sm:h-3.5 sm:w-3.5 text-[#2A9D8F] shrink-0 ${
+                                  hasVisit && showAvailablePillIcon ? 'hidden sm:block' : ''
+                                }`}
                               />
                             )}
                           </div>
@@ -1079,7 +1098,7 @@ export default function HomeHubTab({
                       aria-label={`刪除 ${v.scheduledDate.slice(5).replace('-', '/')} ${v.hospitalName} ${v.department}`}
                       title="刪除看診"
                       onClick={() => setPendingDeleteVisit(v)}
-                      className="min-h-[44px] min-w-[44px] -mr-1.5 -mt-1.5 rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                      className="min-h-[44px] min-w-[44px] -mr-1.5 -mt-1.5 rounded-xl flex items-center justify-center text-[#6B7280] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1170,13 +1189,22 @@ export default function HomeHubTab({
         </h2>
 
         {activeCareePrescriptions.length === 0 ? (
-          <AccessibleCard className="p-5 text-center space-y-2">
+          <AccessibleCard className="p-5 text-center space-y-3">
             <p className="text-base font-bold text-[#2B2D42]">
               {activeCaree.nickname} 目前尚無慢箋領藥排程
             </p>
             <p className="text-sm text-[#6B7280] leading-relaxed">
-              點擊上方「拍照建慢箋」即可自動辨識領藥日期並開啟提醒。
+              拍照上傳慢箋處方箋即可自動辨識領藥日期並開啟提醒。
             </p>
+            <AccessibleButton
+              type="button"
+              variant="blue"
+              elderMode={elderMode}
+              onClick={() => setShowAddRxModal(true)}
+            >
+              <Camera className="h-4 w-4 shrink-0" />
+              <span>拍照建慢箋</span>
+            </AccessibleButton>
           </AccessibleCard>
         ) : (
           <PrescriptionRefillTriGrid
@@ -1261,7 +1289,7 @@ export default function HomeHubTab({
                       aria-label={`刪除 ${v.scheduledDate.slice(5).replace('-', '/')} ${v.hospitalName} ${v.department}`}
                       title="刪除看診"
                       onClick={() => setPendingDeleteVisit(v)}
-                      className="min-h-[44px] min-w-[44px] mr-1.5 rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                      className="min-h-[44px] min-w-[44px] mr-1.5 rounded-xl flex items-center justify-center text-[#6B7280] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1276,7 +1304,11 @@ export default function HomeHubTab({
               type="button"
               data-testid="toggle-all-visits-btn"
               aria-expanded={showAllVisits}
-              onClick={() => setShowAllVisits((v) => !v)}
+              onClick={() =>
+                setShowAllVisitsCareeId((prev) =>
+                  prev === activeCaree.careeId ? null : activeCaree.careeId
+                )
+              }
               className="w-full min-h-[44px] text-sm font-semibold text-[#1F7A6F] hover:text-[#2B2D42] flex items-center justify-center gap-1 transition-colors"
             >
               {showAllVisits ? (
@@ -1369,6 +1401,22 @@ export default function HomeHubTab({
                   </div>
 
                   <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 space-y-4">
+                    {refillFeedback && (
+                      <AccessibleAlert
+                        tone={refillFeedback.tone}
+                        icon={
+                          refillFeedback.tone === 'mist' ? (
+                            <CheckCircle2 className="h-5 w-5 text-[#2A9D8F]" />
+                          ) : (
+                            <ShieldAlert className="h-5 w-5 text-[#E07A38]" />
+                          )
+                        }
+                        onDismiss={() => setRefillFeedback(null)}
+                        dismissLabel="關閉領藥提示"
+                      >
+                        {refillFeedback.message}
+                      </AccessibleAlert>
+                    )}
                     {selectedTotalCount === 0 ? (
                       <div className="rounded-2xl border border-[#EFE6DD] bg-[#FFFBF7] p-4 space-y-3">
                         <p className="text-sm font-semibold text-[#6B7280] leading-relaxed">
@@ -1396,6 +1444,11 @@ export default function HomeHubTab({
                                 </button>
                               ))}
                             </div>
+                            {extraMonthEventCount > 0 && (
+                              <p className="text-xs text-[#6B7280]">
+                                本月另有 {extraMonthEventCount} 個日期有排程，可回到月曆點選查看。
+                              </p>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1415,7 +1468,11 @@ export default function HomeHubTab({
                                 return (
                                   <div
                                     key={`modal-visit-${v.visitId}`}
-                                    className={`w-full rounded-2xl border transition-all flex items-center gap-1.5 pr-1.5 ${meta.cellBgClass}`}
+                                    className={`w-full rounded-2xl border transition-all flex items-center gap-1.5 pr-1.5 ${
+                                      light === 'red'
+                                        ? 'bg-[#EFF6FF] border-[#93C5FD]'
+                                        : meta.cellBgClass
+                                    }`}
                                   >
                                     <button
                                       type="button"
@@ -1428,10 +1485,18 @@ export default function HomeHubTab({
                                       <div className="min-w-0 space-y-1">
                                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                                           <span
-                                            className={`inline-flex items-center gap-1 font-bold ${meta.cellTextClass}`}
+                                            className={`inline-flex items-center gap-1 font-bold ${
+                                              light === 'red'
+                                                ? 'text-[#1D4ED8]'
+                                                : meta.cellTextClass
+                                            }`}
                                           >
                                             <span
-                                              className={`h-2 w-2 rounded-full ${meta.dotClass}`}
+                                              className={`h-2 w-2 rounded-full ${
+                                                light === 'red'
+                                                  ? 'bg-[#2563EB]'
+                                                  : meta.dotClass
+                                              }`}
                                             />
                                             <span>{meta.shortLabel}</span>
                                           </span>
@@ -1460,7 +1525,7 @@ export default function HomeHubTab({
                                           setDayModalOpen(false);
                                           setPendingDeleteVisit(v);
                                         }}
-                                        className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#9CA3AF] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
+                                        className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#6B7280] hover:text-[#C53030] hover:bg-[#FDF2F2] transition-colors shrink-0"
                                       >
                                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                                       </button>

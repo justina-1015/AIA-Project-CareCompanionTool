@@ -43,6 +43,7 @@ interface PrescriptionRefillTriGridProps {
   onClaimCoupon?: (pharmacy: PharmacyPartner) => void;
   onViewSavedVouchers?: () => void;
   onOpenManagePharmacies?: (careeId: string) => void;
+  onOpenAddPrescription?: () => void;
   onMarkDone: (rx: Prescription, refill: RefillPeriod) => void;
   onSimulateConcurrentConflict?: (rx: Prescription, refill: RefillPeriod) => void;
 }
@@ -106,6 +107,7 @@ export default function PrescriptionRefillTriGrid({
   onClaimCoupon,
   onViewSavedVouchers,
   onOpenManagePharmacies,
+  onOpenAddPrescription,
   onMarkDone,
 }: PrescriptionRefillTriGridProps) {
   const [expandedRxIds, setExpandedRxIds] = useState<Record<string, boolean>>(
@@ -114,13 +116,23 @@ export default function PrescriptionRefillTriGrid({
 
   if (prescriptions.length === 0) {
     return (
-      <AccessibleCard className="p-4 text-center space-y-1">
-        <p className="text-sm font-bold text-[#2B2D42]">
+      <AccessibleCard className="p-5 text-center space-y-2.5">
+        <p className="text-base font-bold text-[#2B2D42]">
           尚無進行中的預約領藥排程
         </p>
-        <p className="text-xs text-[#6B7280]">
-          可點選「拍照建慢箋」建立三次慢箋領藥排程。
+        <p className="text-sm text-[#6B7280]">
+          可拍照建立慢箋領藥排程，自動計算領藥區間並開啟提醒。
         </p>
+        {onOpenAddPrescription && (
+          <AccessibleButton
+            type="button"
+            variant="blue"
+            elderMode={elderMode}
+            onClick={onOpenAddPrescription}
+          >
+            拍照建慢箋
+          </AccessibleButton>
+        )}
       </AccessibleCard>
     );
   }
@@ -249,7 +261,7 @@ export default function PrescriptionRefillTriGrid({
                         </span>
                         <span
                           className={`inline-flex items-center gap-1 font-extrabold break-words whitespace-normal ${
-                            elderMode ? 'text-sm' : 'text-[11px] sm:text-xs'
+                            elderMode ? 'text-sm' : 'text-xs'
                           } ${meta.textClass}`}
                         >
                           <span
@@ -263,7 +275,7 @@ export default function PrescriptionRefillTriGrid({
                       {/* 日期、執行人、時間 */}
                       <dl
                         className={`space-y-1 leading-relaxed break-words whitespace-normal ${
-                          elderMode ? 'text-sm' : 'text-[11px] sm:text-xs'
+                          elderMode ? 'text-sm' : 'text-xs'
                         }`}
                       >
                         <div className="min-w-0">

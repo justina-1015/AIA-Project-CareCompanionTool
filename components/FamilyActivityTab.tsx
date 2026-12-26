@@ -159,9 +159,27 @@ export default function FamilyActivityTab({
 
       <AccessibleCard className="p-4 sm:p-5">
         {careeRecords.length === 0 ? (
-          <p className="text-base text-[#6B7280] py-8 text-center break-words whitespace-normal leading-relaxed">
-            「{activeCaree.nickname}」目前尚無家人分享動態。在首頁完成看診紀錄發布或標記領藥後，會自動同步顯示在這裡。
-          </p>
+          <div className="py-8 px-2 text-center space-y-3">
+            <div className="mx-auto h-12 w-12 rounded-2xl bg-[#FFF4EC] border border-[#F6D5BE] flex items-center justify-center">
+              <Bell className="h-6 w-6 text-[#E07A38]" aria-hidden="true" />
+            </div>
+            <p className="text-base font-bold text-[#2B2D42]">
+              「{activeCaree.nickname}」目前尚無家人分享動態
+            </p>
+            <p className="text-sm text-[#6B7280] max-w-md mx-auto break-words whitespace-normal leading-relaxed">
+              在首頁完成看診紀錄發布或標記領藥後，會自動同步顯示在這裡。
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                onNavigateRecord({ careeId: activeCaree.careeId, tab: 'home' })
+              }
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E07A38] hover:bg-[#C9682A] text-white px-5 min-h-[44px] text-sm font-bold transition-colors active:scale-[0.98]"
+            >
+              <span>回首頁紀錄看診</span>
+              <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
         ) : (
           <div className="divide-y divide-[#EFE6DD]">
             {careeRecords.map((item) => {

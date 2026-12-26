@@ -25,7 +25,7 @@ interface Visit24hReminderBannerProps {
 
 /**
  * 單一職責元件：「明日看診 24h 提醒」與「今日看診提醒」
- * 專用於「家庭照護月曆（首頁）」與「門診照護月曆」頂端，不在診前準備／看診當日重複干擾。
+ * 專用於「家庭照護月曆（首頁）」與「門診照護月曆」頂端，不在看診細節區重複干擾。
  */
 export function Visit24hReminderBanner({
   visits,
@@ -64,17 +64,17 @@ export function Visit24hReminderBanner({
                 }`}
               />
               <div className="min-w-0 space-y-0.5">
-                <p className="text-[11px] sm:text-xs font-extrabold leading-snug">
+                <p className="text-xs font-extrabold leading-snug">
                   {isToday ? '今日看診提醒' : '明日看診 24h 提醒'}：
                   {caree ? `${caree.nickname} · ` : ''}
                   {visit.hospitalName} {visit.department}（
                   {formatTimeSlotLabel(visit.timeSlot)}）
                 </p>
-                <p className="text-[11px] opacity-90 leading-snug">
+                <p className="text-xs opacity-90 leading-snug">
                   陪診人：{visit.assignedCompanionName}｜
                   {visit.status === 'READY_FOR_VISIT'
-                    ? '已完成診前準備，點擊進入「看診當日」對照提問與錄音。'
-                    : '點擊進入「診前準備」或跳過直接進入看診當日。'}
+                    ? '已完成行前準備，點擊直接查看提問清單並紀錄看診結果。'
+                    : '點擊進入看診頁紀錄重點，或展開行前準備清單。'}
                 </p>
               </div>
             </div>
@@ -121,11 +121,11 @@ export function RefillCountdownBanner({
               <Pill className="h-3.5 w-3.5 text-[#B5653B] shrink-0 mt-0.5" />
             )}
             <div className="min-w-0 space-y-0.5">
-              <p className="text-[11px] sm:text-xs font-extrabold leading-snug">
+              <p className="text-xs font-extrabold leading-snug">
                 前三天系統自動提醒：{caree ? `${caree.nickname} · ` : ''}
                 {prescription.title}
               </p>
-              <p className="text-[11px] opacity-90 leading-snug">{message}</p>
+              <p className="text-xs opacity-90 leading-snug">{message}</p>
             </div>
           </div>
         );

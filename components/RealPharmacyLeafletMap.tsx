@@ -189,16 +189,16 @@ export default function RealPharmacyLeafletMap({
         const labelBorder = isSelected ? '#1F7A6F' : '#EFE6DD';
 
         const labelHtml = isSelected
-          ? `<span style="position:absolute;left:50%;top:calc(100% + 4px);transform:translateX(-50%);background:${labelBg};color:${labelColor};border:1px solid ${labelBorder};padding:2px 8px;border-radius:8px;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.18);">${shortName} · ${distLabel}</span>`
+          ? `<span style="position:absolute;left:50%;top:calc(100% + 2px);transform:translateX(-50%);background:${labelBg};color:${labelColor};border:1px solid ${labelBorder};padding:3px 9px;border-radius:8px;font-size:13px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.18);">${shortName} · ${distLabel}</span>`
           : '';
 
         const icon = L.divIcon({
           className: 'care-pharmacy-pin',
-          iconSize: [36, 36],
-          iconAnchor: [18, 18],
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
           html: `
-            <button type="button" title="${shortName} · ${distLabel}" aria-label="${shortName} ${distLabel}" style="position:relative;display:flex;align-items:center;justify-content:center;width:36px;height:36px;background:transparent;border:none;padding:0;cursor:pointer;">
-              <span style="display:flex;align-items:center;justify-content:center;width:${isSelected ? 34 : 30}px;height:${isSelected ? 34 : 30}px;border-radius:9999px;background:${bg};color:${fg};border:2.5px solid ${border};box-shadow:0 4px 12px rgba(0,0,0,0.22);">
+            <button type="button" title="${shortName} · ${distLabel}" aria-label="${shortName} ${distLabel}" style="position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:44px;background:transparent;border:none;padding:0;cursor:pointer;">
+              <span style="display:flex;align-items:center;justify-content:center;width:${isSelected ? 36 : 32}px;height:${isSelected ? 36 : 32}px;border-radius:9999px;background:${bg};color:${fg};border:2.5px solid ${border};box-shadow:0 4px 12px rgba(0,0,0,0.22);">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></svg>
               </span>
               ${labelHtml}

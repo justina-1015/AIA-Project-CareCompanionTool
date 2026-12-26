@@ -1,6 +1,6 @@
 # 好家在 CareCompanion｜WBS 工作分解結構與架構規格書
 
-- **文件版本**：v1.8（輕量級 UI 視覺質感微調：圓角／陰影收斂、按壓微互動、`tabular-nums` 與全站 ≥ 44px 觸控熱區驗證）
+- **文件版本**：v1.9（全面 UI/UX 健檢修復與細節打磨：工作包 **1.8** 涵蓋 11 項嚴重＋12 項中等＋全部輕微項目、共用 `lib/fetch-utils.ts`、深色模式完整覆寫與焦點鎖定）
 - **專案名稱**：好家在 CareCompanion（全齡家庭陪診與用藥領藥協作服務）
 - **技術棧**：Next.js 15（App Router / Standalone）、React 19、TypeScript 5.9、Tailwind CSS v4、Motion、Leaflet + OpenStreetMap、`@google/genai`（預設 `gemini-3.5-flash-lite`）、`opencc-js`、Lucide Icons、`qrcode.react`；Cloudflare Workers 分支採用 `vinext`、`@vinext/cloudflare`、`@cloudflare/vite-plugin`、`cf` 與雙隔離 **Cloudflare D1** 資料庫
 - **盤點日期**：2026-12-26
@@ -29,7 +29,8 @@
 │   ├── 1.4 雙隔離 Cloudflare D1 持久化（health-db / commerce-db）、防重複寫入與離線佇列
 │   ├── 1.5 單一來源 PRD 下載端點（?raw / asset/source 打包相容 Workers）
 │   ├── 1.6 前端效能最佳化與 Clean Code 重構（React.lazy 拆分、useMemo / Map 索引、純函式抽離）
-│   └── 1.7 全面全端 QA 稽核與資安強化（API Auth/CSRF、容量上限、型別/ESLint 歸零、深色對比與資源回收）
+│   ├── 1.7 全面全端 QA 稽核與資安強化（API Auth/CSRF、容量上限、型別/ESLint 歸零、深色對比與資源回收）
+│   └── 1.8 全面 UI/UX 健檢修復與無障礙細節打磨（11 嚴重＋12 中等＋全部輕微項目、逾時防護、焦點鎖定）
 ├── 2.0 身分認證、權限治理與被照護者檔案管理
 │   ├── 2.1 五類角色 RBAC、密碼登入閘門（CloudAuthGate）與 5 組 D1 雲端帳號
 │   ├── 2.2 雙邀請碼區分（家庭群組邀請碼／家人共用檔案碼）與 AI Studio 單機切換器
@@ -78,8 +79,9 @@
 | **1.5** | 單一來源 PRD 下載端點 | 透過 Vite `?raw`（Next.js webpack `asset/source`）直接打包根目錄 `PRD.md`，相容無檔案系統的 Workers 環境 | `app/api/docs/prd/route.ts`<br>`types/raw.d.ts`<br>`next.config.ts` | `GET /api/docs/prd` 回傳 HTTP 200（`text/markdown; charset=utf-8`）且與 `PRD.md` 一致 |
 | **1.6** | 前端效能最佳化與 Clean Code 重構 | 以 `React.lazy` + `<Suspense>` 拆分 `PharmacyPartnerPortal`（`30.55 kB`）與 `RealPharmacyLeafletMap` + `leaflet-src`（`6.75 kB` + `148.16 kB` + CSS `10.30 kB`），首次載入減少 `185.46 kB` JS（gzip `55.15 kB`）；`HomeHubTab` / `PrescriptionsTab` / `SimulatedPharmacyMap` 導入 `useMemo` 與 `Map` $O(1)$ 索引並共用預排序陣列；雲端存檔 `JSON.stringify` 移入 `600ms` debounce 回呼；抽離 `formatDistanceLabel`、`indexRefillEventsByDate`、`removeVisitAndCleanReferences` 純函式 | `lib/calendar-utils.ts`<br>`lib/home-utils.ts`<br>`lib/home-utils.test.ts`<br>`components/CareCompanionApp.tsx`<br>`components/HomeHubTab.tsx`<br>`components/PrescriptionsTab.tsx`<br>`components/SimulatedPharmacyMap.tsx`<br>`components/RealPharmacyLeafletMap.tsx` | 建置 manifest 驗證動態拆分生效；`main` 40/40 單元測試通過、0 TS 錯誤；Workers 部署成功 |
 | **1.7** | 全面全端 QA 稽核與資安強化 | B2B／領券／6 支 AI 端點強制 Session＋同源 CSRF 與容量上限（10 MB 音訊／6 MB 圖片）；`PUT /api/v1/family/state` `isValidFamilyStateShape`＋UTF-8 900 KB 檢查；`0002` 安全重建表與 `0006` 服務代碼正規化；修復手動摘要發布 stale closure、跨帳號存檔競態、離線佇列保留失敗項、麥克風與照片 URL 回收、深色模式對比、`<html suppressHydrationWarning>`、`Asia/Taipei` 時區、早午晚排序、曆法驗證與 `localStorage` 陣列防呆；統一 `503`/`504` 與 `tsc`/`eslint` 歸零 | `lib/api-utils.ts`<br>`lib/ai-route-guard.ts`<br>`lib/health-db.ts`<br>`lib/storage.ts`<br>`lib/nhi-calculator.ts`<br>`lib/prescription-ocr.ts`<br>`eslint.config.mjs`<br>`migrations-health/0002_add_pharmacist_role.sql`<br>`migrations/0006_normalize_family_child_friendly.sql` | `tsc --noEmit` 0 錯誤、`eslint .` 0 錯誤、線上 API 安全煙霧測試 10/10 通過 |
+| **1.8** | 全面 UI/UX 健檢修復與無障礙細節打磨 | 新增共用 `lib/fetch-utils.ts`（`fetchWithTimeout` / `parseJsonSafe`）；修復 360px 頂部列與月曆防裁切、深色模式透明度／舊色票／焦點外框與 QR 白底 `.qr-light-surface` 豁免、藥局錯誤紅框與空狀態重試、`DEFERRED` 補登閉環、固定底部 Toast 與雲端重試列、語音逾時／內建瀏覽器／權限三段式文案與 `isEncoding` 過渡態、`帳號群組碼 (FAM-...)` 與 `單人共用碼 (HJZ-...)` 統一、`AccessibleBottomSheet` 焦點鎖定、全站 `htmlFor`/`id`、密碼顯示切換、行內中文驗證與確認框、Leaflet `44×44` 圖釘、以及 `pb-6` 去重複留白與預設欄位改 placeholder | `lib/fetch-utils.ts`<br>`lib/voice-browser.ts`<br>`app/globals.css`<br>`components/ui/AccessiblePrimitives.tsx`<br>`components/CareCompanionApp.tsx`<br>`components/HomeHubTab.tsx`<br>`components/VisitsTab.tsx`<br>`components/PrescriptionsTab.tsx`<br>`components/DailyRecordHelperPanel.tsx`<br>`components/DailyRecordsTimelineView.tsx`<br>`components/AddPrescriptionModal.tsx`<br>`components/AddVisitScheduleModal.tsx`<br>`components/AddOrLinkCareeSheet.tsx`<br>`components/CareeManagementSheet.tsx`<br>`components/CloudAuthGate.tsx`<br>`components/CloudAccountSheet.tsx`<br>`components/PharmacyPartnerPortal.tsx` | 11 嚴重＋12 中等＋全部輕微項目完成；雙分支 `tsc`、`eslint`、單元測試與建置全數通過 |
 | **2.1** | 密碼登入閘門與 5 組 D1 帳號 | `CloudAuthGate` 攔截未登入存取；PBKDF2-SHA256（100,000 次）雜湊密碼＋HttpOnly Cookie Session；已預置 4 位林家成員（共用 `fam-lin-001`）與 1 位合作藥師（`PHARMACY_PARTNER` 綁定 `ph-daan-01`）；切換帳號一律須登出並重輸密碼 | `components/CloudAuthGate.tsx`<br>`components/CloudAccountSheet.tsx`<br>`lib/health-auth.ts`<br>`app/api/v1/auth/*/route.ts`<br>`app/api/v1/family/state/route.ts` | 未登入與錯誤密碼回傳 `401`；5 組帳號登入全數通過且藥師遭 `403` 隔離 |
-| **2.2** | 雙邀請碼區分與分組設定 | 區分「家庭群組邀請碼」（`FAM-...`）與「家人共用檔案碼」（`HJZ-...`）；設定彈窗分組為「顯示設定／家人檔案管理／帳號」並統一命名；`main` 保留 AI Studio 單機切換器 | `components/CloudAccountSheet.tsx`<br>`components/CareeManagementSheet.tsx`<br>`components/CareCompanionApp.tsx` | 兩組邀請碼說明清晰；無免密碼切換漏洞（Cloudflare 版） |
+| **2.2** | 雙代碼命名統一與分組設定 | 區分「帳號群組碼」（`FAM-...`）與「單人共用碼」（`HJZ-...`）；設定彈窗分組為「顯示設定／家人檔案管理／帳號」並統一命名；`main` 保留 AI Studio 單機切換器 | `components/CloudAccountSheet.tsx`<br>`components/CareeManagementSheet.tsx`<br>`components/CareCompanionApp.tsx` | 兩組邀請碼說明清晰；無免密碼切換漏洞（Cloudflare 版） |
 | **2.3** | 三類被照護者建檔與串連核准 | 支援「我自己（本人）」、「成年家人」、「未成年兒童」；重複本人防呆；`careeLinkCode` 或同名同生年觸發串連核准與法定代理人同意 | `components/AddOrLinkCareeSheet.tsx`<br>`components/CareeManagementSheet.tsx` | 每位使用者限建 1 筆本人檔案；未成年強制法定代理人同意 |
 | **2.4** | 自述病史本人確認與退回修正 | 代填病史／過敏史先入 `pendingDraft`，保留原正式版；本人於首頁「確認無誤」或「退回並附註理由」 | `components/SelfReportedEditorSheet.tsx`<br>`components/HomeHubTab.tsx` | 未經本人確認不覆蓋正式版；退回後推播原編輯者修正 |
 | **3.1** | 首頁優先待辦提醒區 | 彙整檔案串連申請、自述病史退回待修、本人待確認更新三類高優先待辦並置頂呈現 | `components/HomeHubTab.tsx` | 有待處理事項時置頂顯示並可直接操作 |
