@@ -136,7 +136,7 @@ export default function CareeManagementSheet({
             <div className="rounded-xl border border-[#E5D3A3] bg-[#FBF5E4] p-3 text-xs text-[#5E4314] flex items-start gap-2 leading-relaxed">
               <Baby className="h-4 w-4 text-[#8A6520] shrink-0 mt-0.5" />
               <span>
-                <strong className="font-extrabold">兒童無個人手機驗證機制：</strong>
+                <strong className="font-extrabold">兒童檔案共用保護：</strong>
                 由法定代理人（
                 {caree.legalGuardianConsent?.guardianName ?? '原建檔家長'}
                 ）管理此邀請碼與核准其他家人（如另一半、祖父母）的串連申請，確保跨代照護共用同一份看診與過敏檔案。

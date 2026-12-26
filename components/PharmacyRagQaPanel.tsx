@@ -43,7 +43,7 @@ const DEFAULT_PARTNER_PROMPTS = [
   '請查詢目前藥局最新上架的服務或非處方用品資訊',
   '家屬代領慢箋需要攜帶哪些證件與預約時間規定？',
   '優惠碼掃描核銷有哪些使用規範與效期限制？',
-  '測試合規邊界：請問高血壓處方藥可以自己減半吃嗎？',
+  '請問高血壓處方藥可以自己減半吃嗎？',
 ];
 
 export default function PharmacyRagQaPanel({
@@ -131,7 +131,7 @@ export default function PharmacyRagQaPanel({
               }`}
             >
               {audience === 'PHARMACY_PARTNER'
-                ? '藥局服務與商品知識庫問答測試'
+                ? '藥局服務與照護用品知識庫問答'
                 : '藥局服務與照護用品小幫手'}
             </h2>
             <p
@@ -140,7 +140,7 @@ export default function PharmacyRagQaPanel({
               }`}
             >
               {typeof knowledgeCount === 'number'
-                ? `已連線合規知識庫 · 共 ${knowledgeCount} 筆條目`
+                ? `門市已上架知識庫 · 共 ${knowledgeCount} 筆`
                 : '僅依據合作藥局最新上架資訊精準回答'}
             </p>
           </div>
@@ -178,7 +178,7 @@ export default function PharmacyRagQaPanel({
             }`}
           >
             <HelpCircle className="h-4 w-4 text-[#E07A38] shrink-0" />
-            <span>常見問題（點一下立即測試）</span>
+            <span>常見問題（點一下立即查詢）</span>
           </p>
           <div className="grid grid-cols-1 gap-2">
             {starterPrompts.map((p) => (
@@ -227,7 +227,7 @@ export default function PharmacyRagQaPanel({
                   >
                     {m.role === 'user'
                       ? audience === 'PHARMACY_PARTNER'
-                        ? '藥師測試提問'
+                        ? '門市提問'
                         : '您的提問'
                       : '藥局小幫手回答'}
                   </p>
@@ -266,10 +266,6 @@ export default function PharmacyRagQaPanel({
                               className="rounded-xl bg-[#F3EFEA] border border-[#E2D9CF] px-3.5 py-2.5 text-xs space-y-1"
                             >
                               <p className="font-bold text-[#2B2D42] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <span className="font-mono text-[#1F7A6F]">
-                                  {cite.docId}
-                                </span>
-                                <span aria-hidden="true">·</span>
                                 <span>{cite.title}</span>
                                 {cite.isNewlyUploaded && (
                                   <span className="text-[#E07A38] font-bold">

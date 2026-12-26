@@ -144,7 +144,7 @@ export async function addKnowledgeDoc(input: {
   if (title.length < 2 || content.length < 8) {
     return {
       ok: false,
-      error: '請填寫完整的標題與詳細說明內容（至少 8 個字），以便 RAG 精準引用。',
+      error: '請填寫完整的標題與詳細說明內容（至少 8 個字）。',
     };
   }
 

@@ -213,7 +213,7 @@ export default function CloudAccountSheet({
       ? '同步儲存中…'
       : syncStatus === 'error'
         ? '同步失敗，請稍後重試'
-        : '已同步至雲端 D1';
+        : '已同步至雲端';
 
   return (
     <AccessibleBottomSheet
@@ -222,8 +222,8 @@ export default function CloudAccountSheet({
       title={session ? '家庭雲端帳號與跨裝置同步' : '登入家庭帳號（雲端同步）'}
       subtitle={
         session
-          ? '資料儲存於實體隔離之 care-companion-health-db（與藥局商業 DB 完全分開）'
-          : '示範模式僅存於本機瀏覽器；登入或註冊正式家庭帳號即可跨手機即時同步'
+          ? '健康資料獨立保存，與合作藥局資料完全隔離'
+          : '登入或註冊家庭帳號，即可跨裝置即時同步家人照護紀錄'
       }
     >
       <div className="space-y-4">
@@ -236,19 +236,14 @@ export default function CloudAccountSheet({
         {session ? (
           <div className="space-y-4">
             <div className="rounded-2xl border border-[#BBE5DF] bg-[#EBF8F6] p-4 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-base font-extrabold text-[#1F7A6F] flex items-center gap-1.5">
-                    <ShieldCheck className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{session.user.displayName}</span>
-                  </p>
-                  <p className="text-xs text-[#2B2D42]/80 mt-0.5 truncate">
-                    {session.user.email} · {ROLE_LABELS[session.user.role]}
-                  </p>
-                </div>
-                <span className="rounded-full bg-[#FFFFFF] border border-[#BBE5DF] px-2.5 py-1 text-[11px] font-bold text-[#1F7A6F] shrink-0">
-                  v{session.version}
-                </span>
+              <div className="min-w-0">
+                <p className="text-base font-extrabold text-[#1F7A6F] flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{session.user.displayName}</span>
+                </p>
+                <p className="text-xs text-[#2B2D42]/80 mt-0.5 truncate">
+                  {session.user.email} · {ROLE_LABELS[session.user.role]}
+                </p>
               </div>
               <p className="text-xs font-semibold text-[#1F7A6F]">
                 {syncLabel} · 最後更新：{session.updatedByName}（
@@ -340,7 +335,7 @@ export default function CloudAccountSheet({
                 ) : (
                   <LogOut className="h-4 w-4" />
                 )}
-                <span>登出（切回示範模式）</span>
+                <span>登出</span>
               </AccessibleButton>
             </div>
           </div>
@@ -519,7 +514,7 @@ export default function CloudAccountSheet({
                         className="mt-0.5 h-4 w-4 accent-[#E07A38]"
                       />
                       <span className="text-xs text-[#2B2D42] leading-relaxed">
-                        <strong>匯入目前本機示範資料（選填）</strong>：方便立即體驗跨手機同步；不勾選則從空白家庭開始建立真實資料。
+                        <strong>匯入目前裝置的紀錄（選填）</strong>：不勾選則從空白家庭開始建立資料。
                       </span>
                     </label>
                   </>

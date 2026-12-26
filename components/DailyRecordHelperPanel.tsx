@@ -116,7 +116,7 @@ function detectLikelyChatOrQuestion(text: string): {
   ) {
     return {
       isLikelyChatOrQuery: true,
-      reason: '打招呼或測試語句',
+      reason: '打招呼語句',
     };
   }
 
@@ -444,9 +444,7 @@ export default function DailyRecordHelperPanel({
         if (!mountedRef.current) return;
 
         if (data.apiKeyMissing) {
-          setVoiceNoteError(
-            `${NO_API_KEY_MESSAGE}（您可直接於下方輸入框改以文字傳送）`
-          );
+          setVoiceNoteError(NO_API_KEY_MESSAGE);
           setCanRetryTranscribe(true);
           return;
         }

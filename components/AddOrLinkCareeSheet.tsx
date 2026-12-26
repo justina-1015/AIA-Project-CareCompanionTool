@@ -318,10 +318,6 @@ export default function AddOrLinkCareeSheet({
     resetAndClose();
   };
 
-  const unlinkedDemoCarees = allCarees.filter(
-    (c) => !c.authorizedUserIds.includes(currentUser.userId)
-  );
-
   return (
     <AccessibleBottomSheet
       open={open}
@@ -473,32 +469,6 @@ export default function AddOrLinkCareeSheet({
               <p className="text-xs text-[#7A2828] bg-[#FDF2F2] border border-[#E7BEBE] rounded-xl p-3">
                 {linkFeedback.message}
               </p>
-            )}
-
-            {unlinkedDemoCarees.length > 0 && (
-              <div className="rounded-2xl border border-[#E5D3A3] bg-[#FBF5E4]/80 p-3 space-y-2">
-                <p className="text-[11px] font-bold text-[#5E4314]">
-                  測試用快速帶入既有檔案邀請碼（方便驗證跨家人串連）：
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {unlinkedDemoCarees.slice(0, 4).map((c) => (
-                    <button
-                      key={c.careeId}
-                      type="button"
-                      onClick={() => setInviteCodeInput(c.careeLinkCode)}
-                      className="rounded-xl border border-[#D9C48E] bg-[#FFFEFC] px-2.5 py-1.5 text-[11px] font-bold text-[#5E4314] hover:bg-[#FAF0D7]"
-                    >
-                      {c.nickname}（
-                      {c.type === 'CHILD'
-                        ? '兒童'
-                        : c.isSeniorTagged
-                          ? '長者'
-                          : '成年人'}
-                      ）· <span className="font-mono">{c.careeLinkCode}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
             )}
           </div>
         )}
@@ -751,7 +721,7 @@ export default function AddOrLinkCareeSheet({
                         <p className="flex items-start gap-1.5">
                           <Baby className="h-4 w-4 text-[#8A6520] shrink-0 mt-0.5" />
                           <span>
-                            <strong>兒童無個人手機裝置驗證流程：</strong>
+                            <strong>兒童檔案共用保護：</strong>
                             為避免不同家人重複建立同一位孩童檔案，系統採
                             <strong>「法定代理人授權歸戶」</strong>
                             。請輸入法定代理人（
@@ -773,8 +743,7 @@ export default function AddOrLinkCareeSheet({
 
                     <div className="space-y-1.5">
                       <label className="text-[11px] font-bold text-[#6E391E]">
-                        方式一：輸入邀請碼立即串連（測試提示：
-                        {duplicateCaree.careeLinkCode}）
+                        方式一：輸入邀請碼立即串連
                       </label>
                       <div className="flex gap-2">
                         <input
@@ -784,7 +753,7 @@ export default function AddOrLinkCareeSheet({
                             setInlineCodeInput(e.target.value.toUpperCase());
                             setInlineLinkError(null);
                           }}
-                          placeholder={duplicateCaree.careeLinkCode}
+                          placeholder="請輸入家庭照護邀請碼"
                           className="flex-1 min-w-0 rounded-xl border border-[#D9C48E] bg-[#FFFEFC] px-3 min-h-[42px] font-mono text-xs font-bold uppercase text-[#24313C]"
                         />
                         <button

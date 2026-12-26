@@ -278,7 +278,7 @@ export default function VisitsTab({
 
     if (!shouldSendAudio && !effectiveTranscript) {
       setPostVisitError(
-        '請先錄音，或輸入／帶入示範門診內容後，再點擊「AI 整理重點與回診日」。'
+        '請先錄音，或輸入看診內容後，再點擊「AI 整理重點與回診日」。'
       );
       return;
     }
@@ -1017,30 +1017,6 @@ export default function VisitsTab({
             <label className="text-sm font-bold text-[#2B2D42]">
               文字補充或醫師交代
             </label>
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <button
-                type="button"
-                onClick={() =>
-                  setManualTranscript(
-                    '醫師表示近期早晨血壓偏高到 148，先把原本晚上的降血壓藥改成早上飯後吃半顆，傍晚腳踝輕微水腫先觀察並減少高鈉湯品。今天開立三個月慢性病連續處方箋，交代兩週後上午回來門診複查血壓紀錄並評估是否微調劑量。'
-                  )
-                }
-                className="font-semibold text-[#1F7A6F] hover:underline min-h-[40px] inline-flex items-center"
-              >
-                帶入回診範例
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setManualTranscript(
-                    '小兒科醫師檢查喉嚨沒有發炎也沒有發燒，主要是季節交替引起的過敏症狀。開了三天份兒童抗組織胺睡前吃，並建議持續開除濕機與保濕照護，如果症狀緩解就不用特別回診，有變嚴重再來看。'
-                  )
-                }
-                className="font-semibold text-[#6B7280] hover:underline min-h-[40px] inline-flex items-center"
-              >
-                帶入無回診範例
-              </button>
-            </div>
           </div>
 
           <textarea

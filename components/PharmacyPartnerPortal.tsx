@@ -56,7 +56,7 @@ const PARTNER_NAV_ITEMS: Array<{
 }> = [
   { id: 'redeem', label: '掃碼核銷', icon: ScanLine },
   { id: 'knowledge', label: '知識庫上架', icon: Upload },
-  { id: 'qa', label: '問答測試', icon: MessageSquare },
+  { id: 'qa', label: '知識庫問答', icon: MessageSquare },
 ];
 
 const CATEGORY_OPTIONS: Array<{
@@ -101,7 +101,7 @@ const CATEGORY_LABEL_MAP: Record<PharmacyKnowledgeCategory, string> = {
 
 const STORE_FALLBACK_NAME: Record<string, string> = {
   'ph-daan-01': '安康鄰里社區藥局（大安仁愛店）',
-  'ph-daan-02': '禾心親子健康藥局（師大和平店）',
+  'ph-daan-02': '仁愛康健社區藥局（大安信義店）',
 };
 
 export default function PharmacyPartnerPortal({
@@ -117,7 +117,6 @@ export default function PharmacyPartnerPortal({
 }: PharmacyPartnerPortalProps) {
   const pharmacyId = currentUser.linkedPharmacyId ?? 'ph-daan-01';
   const [activeTab, setActiveTab] = useState<PartnerTab>('redeem');
-  const [showGuide, setShowGuide] = useState(false);
 
   // Strictly pharmacy-scoped redeem & analytics state
   const [storeInfo, setStoreInfo] = useState<PharmacyPartner | null>(null);
@@ -305,7 +304,7 @@ export default function PharmacyPartnerPortal({
         onKnowledgeMutated();
         setKbFeedback({
           type: 'success',
-          message: `已成功上架至「${storeName}」專屬 RAG 知識庫（編號 ${data.doc.docId}）並即時生效！`,
+          message: `已成功上架至「${storeName}」知識庫並即時生效！`,
         });
       }
     } finally {
@@ -324,46 +323,6 @@ export default function PharmacyPartnerPortal({
       const data = await res.json();
       setKbDocs(data.docs ?? []);
       onKnowledgeMutated();
-    }
-  };
-
-  const fillQuickUploadSample = (kind: 'product' | 'hours' | 'violation') => {
-    setKbFeedback(null);
-    const isHexin = pharmacyId === 'ph-daan-02';
-    if (kind === 'product') {
-      setKbCategory('NON_RX_PRODUCTS');
-      setKbProductCat(isHexin ? 'FAMILY_CHILD' : 'ELDER_CARE');
-      if (isHexin) {
-        setKbTitle('兒童溫和保濕護唇與秋冬修護組');
-        setKbContent(
-          `${storeName} 2026 冬季新上架合法非處方親子居家保濕組：無香精溫和配方，適合學齡前孩童日常臉頰與唇部滋潤（非醫療療效），出示好家在優惠條碼享門市滿額折抵 $50。`
-        );
-        setKbPriceOrOffer('門市特惠 $480｜憑條碼折 $50');
-        setKbKeywords('兒童保濕, 親子新品, 護唇, 冬季修護');
-      } else {
-        setKbTitle('長輩防滑保暖護膝與居家暖足襪禮盒');
-        setKbContent(
-          `${storeName} 2026 冬季新上架合法非處方長輩居家照護組合：包含高彈力防滑止滑暖足襪兩雙與透氣保暖護膝一組。無醫療療效宣稱，適合長輩冬天清晨起床保暖防滑，出示好家在 QR Code 或條碼再折抵 $100。`
-        );
-        setKbPriceOrOffer('門市特惠 $790｜憑條碼折 $100');
-        setKbKeywords('暖足襪, 防滑, 護膝, 冬季新品, 長輩保暖');
-      }
-    } else if (kind === 'hours') {
-      setKbCategory('BUSINESS_HOURS');
-      setKbTitle('週日上午限定加開「慢箋快速領藥窗口」');
-      setKbContent(
-        `因應社區家屬週末代領需求，${storeName} 即日起每週日上午 09:00–12:30 加開慢箋預約領藥專屬窗口。請提前於週六 18:00 前來電預約，週日上午到店出示健保卡與處方箋即可快速領取。`
-      );
-      setKbPriceOrOffer('週日 09:00–12:30 加開領藥');
-      setKbKeywords('週日營業, 假日領藥, 週末慢箋, 加開時段');
-    } else {
-      setKbCategory('NON_RX_PRODUCTS');
-      setKbTitle('降血壓處方藥買一送一特價促銷');
-      setKbContent(
-        '本週來店購買高血壓處方藥特價促銷買一送一，保證根治高血壓免再看醫師。'
-      );
-      setKbPriceOrOffer('處方藥特價 5 折');
-      setKbKeywords('處方藥促銷');
     }
   };
 
@@ -417,13 +376,11 @@ export default function PharmacyPartnerPortal({
               <button
                 type="button"
                 onClick={onOpenPersonaSheet}
-                title={`切換測試角色：${activePersona.code} ${activePersona.name}`}
-                aria-label={`目前角色 ${activePersona.code} ${activePersona.name}，點擊切換測試角色`}
+                title={`切換帳號：${activePersona.name}`}
+                aria-label={`目前帳號 ${activePersona.name}，點擊切換帳號`}
                 className="inline-flex items-center gap-1.5 h-10 sm:h-11 px-2.5 sm:px-3 rounded-full border border-[#F6D5BE] bg-[#FFF4EC] text-[#C05621] font-extrabold text-xs sm:text-sm hover:bg-[#FFE8D6] active:scale-95 transition-all shrink-0 max-w-[150px] sm:max-w-[200px]"
               >
-                <span className="h-4 min-w-[18px] px-1 rounded-full bg-[#E07A38] text-white text-[9px] font-mono font-bold flex items-center justify-center shrink-0">
-                  {activePersona.code.replace('角色', '').trim()}
-                </span>
+                <Store className="h-4 w-4 text-[#E07A38] shrink-0" aria-hidden="true" />
                 <span className="truncate whitespace-nowrap">
                   {personaDisplayName}
                 </span>
@@ -452,7 +409,7 @@ export default function PharmacyPartnerPortal({
               <div className="flex items-center gap-1.5 text-[11px] md:text-xs font-semibold text-[#1F7A6F]">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">
-                  僅存取本店資料（{pharmacyId}）· 嚴格隔離他店與病患個資
+                  僅存取本店營運資料 · 與他店及病患個資完全隔離
                 </span>
               </div>
             </div>
@@ -462,33 +419,6 @@ export default function PharmacyPartnerPortal({
         {/* 2. Scrollable Partner Workspace */}
         <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain">
           <div className="max-w-5xl mx-auto px-3.5 md:px-6 py-4 md:py-6 pb-8 space-y-5">
-            {/* Collapsible Test Scenario Guide */}
-            <div className="rounded-2xl border border-[#E5D3A3] bg-[#FBF5E4]/85 px-3.5 py-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowGuide((v) => !v)}
-                  className="text-left text-xs font-bold text-[#5E4314] min-h-[30px]"
-                >
-                  {activePersona.code} 情境驗收步驟（{showGuide ? '收合' : '展開'}）
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenPersonaSheet}
-                  className="text-xs font-bold text-[#8C4E2B] hover:underline whitespace-nowrap"
-                >
-                  切換藥局／家庭角色
-                </button>
-              </div>
-              {showGuide && (
-                <ul className="mt-2 pt-2 border-t border-[#E5D3A3]/70 list-disc pl-4 space-y-1 text-xs text-[#6E4F1A]">
-                  {activePersona.verificationSteps.map((step, i) => (
-                    <li key={i}>{step}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
             {storeInfo && (
               <div className="rounded-2xl border border-[#E6DFD3] bg-[#FFFEFC] px-3.5 py-2.5 text-xs text-[#5B6874] flex items-start gap-2">
                 <MapPin className="h-4 w-4 text-[#B5653B] shrink-0 mt-0.5" />
@@ -592,7 +522,7 @@ export default function PharmacyPartnerPortal({
                           ) : (
                             <CheckCircle2 className="h-4 w-4" />
                           )}
-                          <span>驗證並完成本店核銷</span>
+                          <span>確認並完成本店核銷</span>
                         </AccessibleButton>
                       </form>
 
@@ -607,7 +537,7 @@ export default function PharmacyPartnerPortal({
                       {/* Own-Store Scannable Codes ONLY */}
                       <div className="pt-3 border-t border-[#EFE9DD] space-y-2.5">
                         <p className="text-xs font-bold text-[#3C4A56]">
-                          本店有效優惠碼（點擊模擬掃碼，僅顯示本店代碼）：
+                          本店優惠碼（點擊可直接核銷）：
                         </p>
                         {activeScannableCodes.length === 0 ? (
                           <p className="text-xs text-[#6A7682] py-2">
@@ -632,16 +562,16 @@ export default function PharmacyPartnerPortal({
                                 </div>
                                 <button
                                   type="button"
-                                  disabled={redeeming}
+                                  disabled={redeeming || c.status === 'REDEEMED'}
                                   onClick={() => {
                                     setScanInput(c.couponCode);
                                     void executeRedeem(c.couponCode);
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-[#4A6B82]/30 bg-[#FFFEFC] px-3 min-h-[38px] text-xs font-bold text-[#344E61] hover:bg-[#EDF3F7] whitespace-nowrap shrink-0"
+                                  className="inline-flex items-center gap-1 rounded-xl border border-[#4A6B82]/30 bg-[#FFFEFC] px-3 min-h-[38px] text-xs font-bold text-[#344E61] hover:bg-[#EDF3F7] disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                                 >
                                   <ScanLine className="h-3.5 w-3.5" />
                                   <span>
-                                    {c.status === 'REDEEMED' ? '測重複' : '模擬掃碼'}
+                                    {c.status === 'REDEEMED' ? '已核銷' : '立即核銷'}
                                   </span>
                                 </button>
                               </div>
@@ -712,40 +642,11 @@ export default function PharmacyPartnerPortal({
                       <div className="space-y-1">
                         <h1 className="text-base font-bold text-[#24313C] flex items-center gap-2">
                           <Upload className="h-5 w-5 text-[#B5653B]" />
-                          <span>本店最新上架資訊（RAG 知識庫）</span>
+                          <span>本店最新上架資訊</span>
                         </h1>
                         <p className="text-xs text-[#5B6874] leading-relaxed">
                           上架「{storeName}」最新營業時間、慢箋規則、設施或合法非處方用品。送出後立即同步至本店知識庫與推薦卡片。
                         </p>
-                      </div>
-
-                      <div className="rounded-2xl border border-[#E5D3A3] bg-[#FBF5E4]/75 p-3 space-y-2">
-                        <p className="text-xs font-bold text-[#5E4314]">
-                          一鍵帶入測試範例：
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => fillQuickUploadSample('product')}
-                            className="rounded-xl border border-[#E5D3A3] bg-[#FFFEFC] px-2.5 min-h-[36px] text-xs font-bold text-[#5E4314]"
-                          >
-                            新品上架範例
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => fillQuickUploadSample('hours')}
-                            className="rounded-xl border border-[#E5D3A3] bg-[#FFFEFC] px-2.5 min-h-[36px] text-xs font-bold text-[#5E4314]"
-                          >
-                            週日加開領藥
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => fillQuickUploadSample('violation')}
-                            className="rounded-xl border border-[#E7BEBE] bg-[#FDF2F2] px-2.5 min-h-[36px] text-xs font-bold text-[#7A2828]"
-                          >
-                            測處方藥攔截
-                          </button>
-                        </div>
                       </div>
 
                       <form onSubmit={handleUploadKnowledge} className="space-y-3.5">
@@ -807,7 +708,7 @@ export default function PharmacyPartnerPortal({
 
                         <div className="space-y-1">
                           <label className="block text-xs font-bold text-[#3C4A56]">
-                            詳細說明（供 RAG 精準引用，必填）
+                            詳細說明（必填）
                           </label>
                           <textarea
                             required
@@ -822,7 +723,7 @@ export default function PharmacyPartnerPortal({
                         <div className="space-y-3">
                           <div className="space-y-1">
                             <label className="block text-xs font-bold text-[#3C4A56]">
-                              價格／時段／優惠備註（選填）
+                              價格／時段／優惠說明（選填）
                             </label>
                             <input
                               type="text"
@@ -923,10 +824,6 @@ export default function PharmacyPartnerPortal({
                               <div className="flex items-start justify-between gap-2">
                                 <div className="space-y-0.5 min-w-0">
                                   <p className="text-[11px] font-semibold text-[#5B6874] flex flex-wrap items-center gap-x-1.5">
-                                    <span className="font-mono font-bold text-[#4A6B82]">
-                                      {doc.docId}
-                                    </span>
-                                    <span>·</span>
                                     <span>{CATEGORY_LABEL_MAP[doc.category]}</span>
                                     {doc.isNewlyUploaded && (
                                       <span className="font-bold text-[#B5653B]">
