@@ -577,10 +577,6 @@ export default function CloudAccountSheet({
                 </AccessibleButton>
               </form>
             )}
-
-            <p className="text-[11px] text-[#6B7280] leading-relaxed text-center">
-              密碼以 PBKDF2-SHA256 加鹽雜湊保存，Session 使用 HttpOnly Cookie，健康資料僅存於獨立的 Cloudflare D1（care-companion-health-db），不與藥局商業 DB 共用。
-            </p>
           </div>
         )}
       </div>
